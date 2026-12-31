@@ -80,7 +80,7 @@ public final class VideoPump implements AutoCloseable {
                     Thread.sleep(2);
                 }
             }catch(InterruptedException e){Thread.currentThread().interrupt();}
-            catch(IOException|RuntimeException e){long gen=session.getAsLong();if(gen!=0)onFailure.accept(gen);}
+            catch(IOException|RuntimeException e){onFailure.accept(0);}
             finally{running.set(false);}
         },"mobilegpu-video-pump");worker.start();
     }

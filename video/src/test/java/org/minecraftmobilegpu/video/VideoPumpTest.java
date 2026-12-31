@@ -28,6 +28,16 @@ public final class VideoPumpTest{
         generation[0]=3;reject[0]=false;
         units.add(VideoPump.Unit.config(1,640,480,60,new byte[]{1}));pump.step();req(begins[0]==3,"resume with new session");
         pump.close();
+        java.util.concurrent.CountDownLatch stopped=new java.util.concurrent.CountDownLatch(1);
+        final long[] fatalGeneration={-1};
+        VideoPump fatal=new VideoPump(new VideoPump.Source(){
+            public void begin()throws java.io.IOException{throw new java.io.IOException("encoder failure");}
+            public VideoPump.Unit poll(){return null;}
+        },()->7L,(gen,t,p)->true,gen->{fatalGeneration[0]=gen;stopped.countDown();});
+        fatal.start();
+        req(stopped.await(2,java.util.concurrent.TimeUnit.SECONDS),"fatal callback");
+        fatal.close();
+        req(fatalGeneration[0]==0,"encoder failure must distinguish permanent pump death from USB epoch");
         System.out.println("VIDEO_PUMP_PASS");
     }
 }
