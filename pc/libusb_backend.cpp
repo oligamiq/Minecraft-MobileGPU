@@ -1,0 +1,116 @@
+#include "aoa.hpp"
+#include <libusb.h>
+#include <chrono>
+#include <thread>
+
+namespace mobilegpu::pc {
+namespace {
+void checked(int result, const char* operation) {
+    if (result < 0) throw UsbError(std::string(operation) + ": " + libusb_error_name(result));
+}
+struct DeviceList {
+    libusb_device** list = nullptr;
+    explicit DeviceList(libusb_context* c) {
+        const auto n = libusb_get_device_list(c, &list);
+        if (n < 0) checked(static_cast<int>(n), "enumerate USB");
+    }
+    ~DeviceList() { if (list) libusb_free_device_list(list, 1); }
+};
+bool describe(libusb_device* dev, Device& result) {
+    libusb_device_descriptor desc{};
+    if (libusb_get_device_descriptor(dev, &desc) < 0) return false;
+    std::uint8_t ports[7]{};
+    int n = libusb_get_port_numbers(dev, ports, sizeof ports);
+    if (n <= 0) return false; // root hubs and topology unavailable are never eligible
+    result = {{libusb_get_bus_number(dev), Bytes(ports, ports+n)},
+              libusb_get_device_address(dev), desc.idVendor, desc.idProduct};
+    return result.path.bus != 0;
+}
+class RealHandle final : public UsbHandle {
+    libusb_device_handle* h_;
+    int claimed_ = -1;
+public:
+    explicit RealHandle(libusb_device_handle* h): h_(h) {}
+    ~RealHandle() override {
+        if (claimed_ >= 0) libusb_release_interface(h_, claimed_);
+        libusb_close(h_);
+    }
+    int control(std::uint8_t type, std::uint8_t req, std::uint16_t value,
+                std::uint16_t index, std::uint8_t* data, std::uint16_t len,
+                unsigned timeout) override {
+        const int n = libusb_control_transfer(h_, type, req, value, index, data, len, timeout);
+        checked(n, "AOA control transfer");
+        return n;
+    }
+    std::vector<Interface> interfaces() override {
+        libusb_config_descriptor* raw = nullptr;
+        checked(libusb_get_active_config_descriptor(libusb_get_device(h_), &raw), "active USB configuration");
+        std::unique_ptr<libusb_config_descriptor, decltype(&libusb_free_config_descriptor)>
+            config(raw, libusb_free_config_descriptor);
+        std::vector<Interface> all;
+        for (unsigned i=0; i<config->bNumInterfaces; ++i) {
+            const auto& list = config->interface[i];
+            for (int j=0; j<list.num_altsetting; ++j) {
+                const auto& d = list.altsetting[j];
+                Interface entry{d.bInterfaceNumber,d.bAlternateSetting,d.bInterfaceClass,
+                                d.bInterfaceSubClass,d.bInterfaceProtocol,{}};
+                for (unsigned k=0; k<d.bNumEndpoints; ++k) {
+                    const auto& ep = d.endpoint[k];
+                    entry.endpoints.push_back({ep.bEndpointAddress,ep.bmAttributes,static_cast<std::uint16_t>(ep.wMaxPacketSize & 0x7ff)});
+                }
+                all.push_back(std::move(entry));
+            }
+        }
+        return all;
+    }
+    void claim(int number, int alternate) override {
+        // Never auto-detach or replace a driver on an interface.
+        checked(libusb_claim_interface(h_, number), "claim accessory interface");
+        claimed_ = number;
+        if (alternate != 0)
+            checked(libusb_set_interface_alt_setting(h_, number, alternate), "set accessory alternate");
+    }
+    int bulk(std::uint8_t ep, std::uint8_t* data, int len, unsigned timeout) override {
+        int transferred = 0;
+        const int result = libusb_bulk_transfer(h_, ep, data, len, &transferred, timeout);
+        checked(result, "accessory bulk transfer"); // discard partial transfer on errors
+        return transferred;
+    }
+};
+class RealBackend final : public UsbBackend {
+    libusb_context* context_ = nullptr;
+public:
+    RealBackend() { checked(libusb_init(&context_), "initialize libusb"); }
+    ~RealBackend() override { libusb_exit(context_); }
+    std::vector<Device> enumerate() override {
+        DeviceList devices(context_);
+        std::vector<Device> result;
+        for (auto it=devices.list; *it; ++it) {
+            Device d{};
+            if (describe(*it,d)) result.push_back(std::move(d));
+        }
+        return result;
+    }
+    std::unique_ptr<UsbHandle> open(const Device& candidate) override {
+        DeviceList devices(context_);
+        libusb_device* match = nullptr;
+        for (auto it=devices.list; *it; ++it) {
+            Device d{};
+            if (!describe(*it,d) || !(d.path==candidate.path) ||
+                d.address!=candidate.address || d.vid!=candidate.vid || d.pid!=candidate.pid) continue;
+            if (match) throw UsbError("ambiguous selected USB device");
+            match = *it;
+        }
+        if (!match) throw UsbError("selected device changed before open");
+        libusb_device_handle* handle = nullptr;
+        checked(libusb_open(match,&handle),"open selected USB device");
+        std::unique_ptr<libusb_device_handle, decltype(&libusb_close)> guard(handle,libusb_close);
+        auto result = std::make_unique<RealHandle>(handle);
+        guard.release();
+        return result;
+    }
+    void waitMs(unsigned ms) override { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+};
+}
+std::unique_ptr<UsbBackend> makeLibusbBackend() { return std::make_unique<RealBackend>(); }
+}
