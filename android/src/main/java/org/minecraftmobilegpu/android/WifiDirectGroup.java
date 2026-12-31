@@ -10,6 +10,10 @@ import android.net.wifi.p2p.WifiP2pManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
 
 /** Manages an Android Wi-Fi Direct Group Owner (192.168.49.1) for PC TCP clients. */
 public final class WifiDirectGroup implements AutoCloseable {
@@ -117,6 +121,22 @@ public final class WifiDirectGroup implements AutoCloseable {
                 listener.onError("Timed out reading Wi-Fi Direct SSID/passphrase");
             }
         });
+    }
+
+    public static String localLanIpv4() {
+        try {
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                String name = nif.getName();
+                if (name != null && (name.startsWith("p2p") || name.startsWith("rmnet") || name.startsWith("tun"))) continue;
+                for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && addr.isSiteLocalAddress()) {
+                        return addr.getHostAddress();
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     @Override

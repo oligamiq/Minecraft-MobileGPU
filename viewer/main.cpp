@@ -25,23 +25,42 @@ struct SDLGuard {
     SDLGuard(){sdlcheck(SDL_Init(SDL_INIT_VIDEO),"SDL initialization");}
     ~SDLGuard(){SDL_Quit();}
 };
-int login(const HostPort& selected){
+int login(const HostPort& selected,const std::string& wifiSsid,const std::string& wifiPass){
     SDLGuard sdl;
     AuthWindow window;
     TcpTransport transport;
-    AuthWorker worker([&](ViewerAuthCallbacks cb){return makeTcpAuthLink(transport,selected,std::move(cb));});
-    worker.start();
+    std::unique_ptr<AuthWorker> worker;
+    const bool deferWifi=!wifiSsid.empty();
+    auto ensureStarted=[&]{
+        if(worker)return;
+        worker=std::make_unique<AuthWorker>([&](ViewerAuthCallbacks cb){return makeTcpAuthLink(transport,selected,std::move(cb));});
+        worker->start();
+    };
+    if(!deferWifi)ensureStarted();
     bool quit=false;
     std::string notice;
+    std::optional<std::string> pendingCode;
     const std::string state=randomState(),url=authorizeUrl(state);
     while(!quit){
-        const auto view=worker.controller().view();
+        AuthSnapshot view;
+        if(worker){
+            view=worker->controller().view();
+            if(pendingCode&&view.state==AuthState::AwaitingBrowser){
+                if(worker->submit(*pendingCode)){
+                    pendingCode.reset();
+                    notice.clear();
+                    SDL_SetClipboardText("");
+                }
+            }
+        }else{
+            view.state=AuthState::AwaitingBrowser;
+        }
         SDL_Event event{};
         if(SDL_WaitEventTimeout(&event,100)){
             do{
                 switch(window.action(event,view)){
                     case AuthUiAction::Close:quit=true;break;
-                    case AuthUiAction::Cancel:worker.cancel();break;
+                    case AuthUiAction::Cancel:if(worker)worker->cancel();else quit=true;break;
                     case AuthUiAction::OpenBrowser:
                         if(!SDL_OpenURL(url.c_str()))notice="Could not open the browser. Press C.";
                         break;
@@ -52,19 +71,34 @@ int login(const HostPort& selected){
                         char* clip=SDL_GetClipboardText();
                         const auto code=parseRedirect(clip?clip:"",state);
                         SDL_free(clip);
-                        if(!code)notice="Clipboard is not the address of this sign-in.";
-                        else if(worker.submit(*code)){notice.clear();SDL_SetClipboardText("");}
+                        if(!code){notice="Clipboard is not the address of this sign-in.";break;}
+                        if(deferWifi&&!worker){
+                            notice="Connecting to Wi-Fi Direct...";
+                            window.present(view,notice);
+                            try{
+                                mobilegpu::pc::connectWifi(wifiSsid,wifiPass);
+                                pendingCode=*code;
+                                ensureStarted();
+                                notice="Sending code to Android...";
+                            }catch(const std::exception& e){
+                                notice=e.what();
+                            }
+                        }else if(worker&&worker->submit(*code)){
+                            notice.clear();SDL_SetClipboardText("");
+                        }
                         break;
                     }
                     case AuthUiAction::None:break;
                 }
             }while(!quit&&SDL_PollEvent(&event));
         }
-        window.present(worker.controller().view(),notice);
+        if(worker)view=worker->controller().view();
+        window.present(view,notice);
     }
-    const auto view=worker.controller().view();
-    if(view.result)worker.stop();else worker.cancel();
-    const auto error=worker.error();
+    if(!worker)return 1;
+    const auto view=worker->controller().view();
+    if(view.result)worker->stop();else worker->cancel();
+    const auto error=worker->error();
     if(!error.empty())std::cerr<<"Authorization session: "<<error<<"\n";
     return view.result==AuthResult::Success?0:1;
 }
@@ -151,8 +185,9 @@ int main(int argc,char** argv){
     try{path=mobilegpu::pc::parseHostPort(hostSpec);}
     catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 2;}
     try{
+        if(mode=="--login")return login(path,ssid,pass);
         if(!ssid.empty())mobilegpu::pc::connectWifi(ssid,pass);
-        return mode=="--login"?login(path):run(path);
+        return run(path);
     }
     catch(const std::exception& e){std::cerr<<"Viewer: "<<e.what()<<"\n";return 1;}
 }

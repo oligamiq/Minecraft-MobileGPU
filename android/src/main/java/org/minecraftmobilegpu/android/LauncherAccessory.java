@@ -44,8 +44,10 @@ public final class LauncherAccessory implements AutoCloseable {
                     ss.setReuseAddress(true);
                     ss.bind(new InetSocketAddress(DEFAULT_PORT));
                     server = ss;
+                    String lanIp = WifiDirectGroup.localLanIpv4();
                     String info = "Wi-Fi Direct ready\nSSID: " + ssid + "\nPassword: " + passphrase
                             + "\nHost: " + hostIp + ":" + DEFAULT_PORT
+                            + (lanIp != null ? "\n(or same-LAN: --host " + lanIp + ":" + DEFAULT_PORT + ")" : "")
                             + "\n\nRun on PC:\nmobilegpu-viewer --login --wifi-ssid \"" + ssid
                             + "\" --wifi-pass \"" + passphrase + "\"";
                     listener.onStatus(info);
