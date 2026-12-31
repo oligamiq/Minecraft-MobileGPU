@@ -35,6 +35,7 @@ public final class SurfaceEncoder implements AutoCloseable {
     private final FrameQueue queue;
     private final Object outputLock=new Object();
     private final AtomicBoolean stopping=new AtomicBoolean(false);
+    private final AtomicBoolean requestSync=new AtomicBoolean(false);
     private Config pendingConfig,currentConfig;
     private final Thread reader;
     private volatile Exception failure;
@@ -70,6 +71,10 @@ public final class SurfaceEncoder implements AutoCloseable {
     }
     public String codecName(){return codec.getName();}
     public Surface inputSurface(){return surface;}
+    /** Replay codec configuration and require a new random-access frame for a new viewing epoch. */
+    public void beginOutputSession(){
+        synchronized(outputLock){queue.reset();pendingConfig=currentConfig;requestSync.set(true);}
+    }
     /** Consumer must serialize outputs in poll order; new config always precedes its video frames. */
     public Output pollOutput() throws IOException {
         if(failure!=null)throw new IOException("encoder failed",failure);
@@ -110,6 +115,9 @@ public final class SurfaceEncoder implements AutoCloseable {
         MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
         try{
             while(!stopping.get()){
+                if(requestSync.getAndSet(false)){
+                    Bundle params=new Bundle();params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0);codec.setParameters(params);
+                }
                 int index=codec.dequeueOutputBuffer(info,10000);
                 if(index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){publishConfig(formatCsd(codec.getOutputFormat()));continue;}
                 if(index<0)continue;
