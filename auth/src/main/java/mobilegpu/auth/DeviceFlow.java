@@ -26,6 +26,12 @@ public final class DeviceFlow {
         Map<String,Object> post(URI endpoint, Map<String,String> form) throws IOException;
     }
 
+    /** Sanitized terminal error for an invalid or unsafe HTTP response. */
+    public static final class HttpProtocolException extends IOException {
+        private static final long serialVersionUID = 1L;
+        public HttpProtocolException() { super("Invalid Microsoft authentication response"); }
+    }
+
     public enum State { NEW, STARTING, WAITING, TOKENS_RECEIVED, DENIED, EXPIRED, CANCELLED, ERROR }
 
     /** Only these fields may be projected to the PC. */
@@ -33,7 +39,7 @@ public final class DeviceFlow {
         public final String userCode;
         public final URI verificationUri;
         public final int expiresInSeconds;
-        private PublicChallenge(String code, URI uri, int expiry) {
+        PublicChallenge(String code, URI uri, int expiry) {
             userCode = code; verificationUri = uri; expiresInSeconds = expiry;
         }
     }
@@ -126,6 +132,9 @@ public final class DeviceFlow {
         try {
             reply = http.post(TOKEN_ENDPOINT, form("client_id",clientId,
                     "grant_type","urn:ietf:params:oauth:grant-type:device_code","device_code",code));
+        } catch (HttpProtocolException e) {
+            synchronized (this) { requestInFlight = false; if (state == State.WAITING) finish(State.ERROR); }
+            return null;
         } catch (IOException e) {
             synchronized (this) {
                 requestInFlight = false;

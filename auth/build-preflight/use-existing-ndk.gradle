@@ -1,0 +1,12 @@
+// Explicit local compatibility experiment; upstream androidnsbypass does not pin NDK.
+// Prevent automatic multi-GiB install of AGP 9.3.1 default NDK 28.2.
+gradle.beforeProject { project ->
+    if (project.path == ':androidnsbypass') {
+        project.pluginManager.withPlugin('com.android.library') {
+            project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+                dsl.ndkVersion = '27.3.13750724'
+                project.logger.lifecycle('Local preflight: androidnsbypass NDK 27.3.13750724')
+            }
+        }
+    }
+}

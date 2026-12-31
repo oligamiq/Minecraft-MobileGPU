@@ -1,0 +1,665 @@
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java
+@@ -118,13 +118,96 @@
+     public ArrayAdapter<String> ingameControlsEditorArrayAdapter;
+     public AdapterView.OnItemClickListener ingameControlsEditorListener;
+     private GameService.LocalBinder mServiceBinder;
++    private boolean mModeChosen;
++    private boolean mRemotePanel;
++    private static boolean remoteGameMode() { return GameService.remoteOwner() != null; }
++
++    public static org.minecraftmobilegpu.android.RemoteSession.Sink createRemoteSink() {
++        return new org.minecraftmobilegpu.android.RemoteSession.Sink() {
++            public boolean grabbing() { return CallbackBridge.isGrabbing(); }
++            public void key(int k, int s, int a, int m) {
++                CallbackBridge.sendRemoteKey(k, s, a, m);
++            }
++            public void button(int b, int a, int m) {
++                if (MinecraftGLSurface.sdlEnabled && b > 4)
++                    throw new IllegalArgumentException("SDL supports only five mouse buttons");
++                CallbackBridge.sendMouseKeycode(b, m, a != 0);
++            }
++            public void relative(float x, float y) { CallbackBridge.sendRemoteRelative(x, y); }
++            public void absolute(float x, float y) {
++                CallbackBridge.sendCursorPos(x * Math.max(0, windowWidth - 1),
++                        y * Math.max(0, windowHeight - 1));
++            }
++            public void scroll(float x, float y) { CallbackBridge.sendScroll(x, y); }
++            public void text(String text) { CallbackBridge.sendRemoteText(text); }
++        };
++    }
++
++    private void showRemotePanel() {
++        mRemotePanel = true;
++        android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
++        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
++        panel.setGravity(android.view.Gravity.CENTER);
++        panel.setPadding(32,32,32,32);
++        android.widget.TextView info = new android.widget.TextView(this);
++        info.setText("Remote PC mode (experimental). Game renders directly to its encoder. "
++                + "When ready, connect USB on the selected PC, then press Start / stop USB. "
++                + "You may leave this phone screen; Quit game or remove the task to end the game.");
++        panel.addView(info);
++        android.widget.Button usb = new android.widget.Button(this);
++        usb.setText("Start / stop USB");
++        usb.setOnClickListener(v -> {
++            org.minecraftmobilegpu.android.RemoteGameOwner owner = GameService.remoteOwner();
++            if (owner != null) owner.accessory().toggle(this);
++        });
++        panel.addView(usb);
++        android.widget.Button quit = new android.widget.Button(this);
++        quit.setText("Quit game");
++        quit.setOnClickListener(v -> new AlertDialog.Builder(this)
++                .setMessage("Quit the remote Minecraft game?")
++                .setNegativeButton(android.R.string.cancel,null)
++                .setPositiveButton(android.R.string.ok,(dialog,which)->
++                        startService(new Intent(this,GameService.class).putExtra("kill",true))).show());
++        panel.addView(quit);
++        setContentView(panel);
++    }
++
++    private void chooseRemote(GameService.LocalBinder binder) {
++        if (mModeChosen) return;
++        mModeChosen = true;
++        // Move all transport/render lifetime out of the Activity. The initial
++        // Activity stays the SDL shim; it never owns the remote surface.
++        CallbackBridge.removeGrabListener(mRemoteGrab);
++        if (mRemotePc != null) { mRemotePc.close(); mRemotePc = null; }
++        CallbackBridge.removeGrabListener(touchpad);
++        CallbackBridge.removeGrabListener(minecraftGLView);
++        mGyroControl.disable();
++        try {
++            org.minecraftmobilegpu.android.RemoteGameOwner owner = binder.startRemote();
++            binder.isActive = true;
++            minecraftGLView.startRemote(owner);
++            showRemotePanel();
++        } catch (Throwable e) {
++            Log.e(TAG,"Remote surface startup failed",e);
++            Toast.makeText(this,"Remote PC start failed; closing game without a fallback",Toast.LENGTH_LONG).show();
++            binder.terminateRemote();
++        }
++    }
++
++    private void chooseLocal(GameService.LocalBinder binder) {
++        if (mModeChosen) return;
++        mModeChosen = true;
++        if (LauncherPreferences.PREF_GAMEPAD_FORCEDSDL_PASSTHRU)
++            CallbackBridge.notifyLauncher(CallbackBridge.NOTIF_TYPE_SDL, CallbackBridge.ACTION_INIT_LAUNCHER_INTEGRATION);
++        minecraftGLView.start(binder.isActive,touchpad);
++        binder.isActive = true;
++    }
+     private org.minecraftmobilegpu.android.AccessoryController mRemotePc;
+     private final GrabListener mRemoteGrab = grabbing -> {
+         if (mRemotePc != null) mRemotePc.captureChanged();
+     };
+ 
+-    // Foreground-only initial integration. The final remote-owned renderer/service
+-    // must move ownership out of Activity and distinguish PC focus from phone UI.
++    // Stop only the Activity-owned, foreground compatibility transport.
+     public void stopRemotePc() {
+         if (mRemotePc != null) mRemotePc.stop();
+     }
+@@ -136,6 +219,14 @@
+         super.onCreate(savedInstanceState);
+         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+ 
++        if (remoteGameMode()) {
++            // Process/service and JVM survive ordinary Activity recreation.
++            // Do not reinitialize the renderer, SDL, profiles or physical metrics.
++            showRemotePanel();
++            ContextExecutor.setActivity(this);
++            bindService(new Intent(this, GameService.class), this, 0);
++            return;
++        }
+         minecraftProfile = LauncherProfiles.getCurrentProfile();
+         Tools.useANGLE = minecraftProfile.useANGLE;
+ 
+@@ -149,31 +240,11 @@
+         CallbackBridge.addGrabListener(touchpad);
+         CallbackBridge.addGrabListener(minecraftGLView);
+         mRemotePc = new org.minecraftmobilegpu.android.AccessoryController(
+-                this, new org.minecraftmobilegpu.android.RemoteSession.Sink() {
+-            public boolean grabbing() { return CallbackBridge.isGrabbing(); }
+-            public void key(int k, int s, int a, int m) {
+-                CallbackBridge.sendRemoteKey(k, s, a, m);
+-            }
+-            public void button(int b, int a, int m) {
+-                if (MinecraftGLSurface.sdlEnabled && b > 4)
+-                    throw new IllegalArgumentException("SDL supports only five mouse buttons");
+-                CallbackBridge.sendMouseKeycode(b, m, a != 0);
+-            }
+-            public void relative(float x, float y) { CallbackBridge.sendRemoteRelative(x, y); }
+-            public void absolute(float x, float y) {
+-                CallbackBridge.sendCursorPos(x * Math.max(0, windowWidth - 1),
+-                        y * Math.max(0, windowHeight - 1));
+-            }
+-            public void scroll(float x, float y) { CallbackBridge.sendScroll(x, y); }
+-            public void text(String text) { CallbackBridge.sendRemoteText(text); }
+-        }, CallbackBridge::nativeRemoteInputReady);
++                this, createRemoteSink(), CallbackBridge::nativeRemoteInputReady);
+         CallbackBridge.addGrabListener(mRemoteGrab);
+ 
+         if (Tools.hasTouchController(new File(gameDirPath)) || LauncherPreferences.PREF_FORCE_ENABLE_TOUCHCONTROLLER) {
+             TouchControllerUtils.initialize(this, touchControllerInputView);
+-        }
+-        if (LauncherPreferences.PREF_GAMEPAD_FORCEDSDL_PASSTHRU) {
+-            CallbackBridge.notifyLauncher(CallbackBridge.NOTIF_TYPE_SDL, CallbackBridge.ACTION_INIT_LAUNCHER_INTEGRATION);
+         }
+ 
+         mGyroControl = new GyroControl(this);
+@@ -311,12 +382,13 @@
+             minecraftGLView.setSurfaceReadyListener(() -> {
+                 try {
+                     // Setup virtual mouse right before launching
+-                    if (PREF_VIRTUAL_MOUSE_START) {
++                    if (!remoteGameMode() && PREF_VIRTUAL_MOUSE_START) {
+                         touchpad.post(() -> touchpad.switchState());
+                     }
+ 
+                     // At this time, correct size is known
+-                    touchControllerInputView.setSize(minecraftGLView.getWidth(), minecraftGLView.getHeight());
++                    if (!remoteGameMode())
++                        touchControllerInputView.setSize(minecraftGLView.getWidth(), minecraftGLView.getHeight());
+ 
+                     runCraft(finalVersion, mVersionInfo);
+                 }catch (Throwable e){
+@@ -351,9 +423,11 @@
+ 
+     @Override
+     public void onAttachedToWindow() {
++        if (remoteGameMode()) return;
+         // Post to get the correct display dimensions after layout.
+         LauncherPreferences.computeNotchSize(this);
+         mControlLayout.post(()->{
++            if (remoteGameMode()) return;
+             Tools.getDisplayMetrics(this);
+             loadControls();
+         });
+@@ -378,6 +452,7 @@
+     @Override
+     public void onResume() {
+         super.onResume();
++        if (remoteGameMode()) return;
+         if(PREF_ENABLE_GYRO) mGyroControl.enable();
+         CallbackBridge.nativeSetWindowAttrib(LwjglGlfwKeycode.GLFW_FOCUSED, 1);
+         CallbackBridge.nativeSetWindowAttrib(LwjglGlfwKeycode.GLFW_HOVERED, 1);
+@@ -385,6 +460,7 @@
+ 
+     @Override
+     protected void onPause() {
++        if (remoteGameMode()) { super.onPause(); return; }
+         stopRemotePc();
+         mGyroControl.disable();
+         if (CallbackBridge.isGrabbing()){
+@@ -402,11 +478,13 @@
+     @Override
+     protected void onStart() {
+         super.onStart();
++        if (remoteGameMode()) return;
+         CallbackBridge.nativeSetWindowAttrib(LwjglGlfwKeycode.GLFW_VISIBLE, 1);
+     }
+ 
+     @Override
+     protected void onStop() {
++        if (remoteGameMode()) { super.onStop(); return; }
+         stopRemotePc();
+         CallbackBridge.nativeSetWindowAttrib(LwjglGlfwKeycode.GLFW_VISIBLE, 0);
+         super.onStop();
+@@ -414,6 +492,12 @@
+ 
+     @Override
+     protected void onDestroy() {
++        if (remoteGameMode()) {
++            // Service keeps the remote owner; do not release encoder, SDL or input.
++            if (mServiceBinder != null) unbindService(this);
++            super.onDestroy();
++            return;
++        }
+         CallbackBridge.removeGrabListener(mRemoteGrab);
+         if (mRemotePc != null) { mRemotePc.close(); mRemotePc = null; }
+         super.onDestroy();
+@@ -425,12 +509,14 @@
+     @Override
+     public void onConfigurationChanged(@NonNull Configuration newConfig) {
+         super.onConfigurationChanged(newConfig);
++        if (remoteGameMode()) return;
+         if(mGyroControl != null) mGyroControl.updateOrientation();
+         // Layout resize is practically guaranteed on a configuration change, and `onConfigurationChanged`
+         // does not implicitly start a layout. So, request a layout and expect the screen dimensions to be valid after the]
+         // post.
+         mControlLayout.requestLayout();
+         mControlLayout.post(()->{
++            if (remoteGameMode()) return;
+             // Child of mControlLayout, so refreshing size here is correct
+             Tools.setFullscreen(this, setFullscreen());
+             minecraftGLView.refreshSize();
+@@ -503,6 +589,7 @@
+         // This only happens if an old renderer that was selected is removed. Uses renderer_values
+         // as the list of priority to use, highest to lowest.
+         if(!Tools.checkRendererCompatible(this, Tools.LOCAL_RENDERER)) {
++            if (remoteGameMode()) throw new IllegalStateException("Selected renderer incompatible with this device in remote mode");
+             Tools.RenderersList renderersList = Tools.getCompatibleRenderers(this);
+             String firstCompatibleRenderer = renderersList.rendererIds.get(0);
+             Log.i("runCraft","Missing renderer "+Tools.LOCAL_RENDERER+ " will be replaced with "+firstCompatibleRenderer);
+@@ -595,6 +682,7 @@
+ 
+     @Override
+     public boolean dispatchKeyEvent(KeyEvent event) {
++        if (remoteGameMode()) return super.dispatchKeyEvent(event);
+         if(isInEditor) {
+             if(event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                 if(event.getAction() == KeyEvent.ACTION_DOWN) mControlLayout.askToExit(this);
+@@ -714,8 +802,16 @@
+     public void onServiceConnected(ComponentName name, IBinder service) {
+         GameService.LocalBinder localBinder = (GameService.LocalBinder) service;
+         mServiceBinder = localBinder;
+-        minecraftGLView.start(localBinder.isActive, touchpad);
+-        localBinder.isActive = true;
++        if (remoteGameMode()) {
++            if (!mRemotePanel) showRemotePanel();
++            return; // Existing JVM and producer must not be restarted.
++        }
++        if (localBinder.isActive || Build.VERSION.SDK_INT < 26) { chooseLocal(localBinder); return; }
++        new AlertDialog.Builder(this).setTitle("Minecraft display")
++                .setMessage("Choose this phone or a direct USB remote PC. Remote mode uses an experimental hardware encoder and cannot switch back during this game.")
++                .setPositiveButton("Remote PC", (dialog, which) -> chooseRemote(localBinder))
++                .setNegativeButton("This phone", (dialog, which) -> chooseLocal(localBinder))
++                .setCancelable(false).show();
+     }
+ 
+     @Override
+@@ -740,6 +836,7 @@
+ 
+     @Override
+     public boolean dispatchTrackballEvent(MotionEvent ev) {
++        if (remoteGameMode()) return super.dispatchTrackballEvent(ev);
+         if(Tools.isAndroid8OrHigher() && checkCaptureDispatchConditions(ev))
+             return minecraftGLView.dispatchCapturedPointerEvent(ev);
+         else return super.dispatchTrackballEvent(ev);
+@@ -747,6 +844,7 @@
+ 
+     @Override
+     public void onWindowFocusChanged(boolean hasFocus) {
++        if (remoteGameMode()) { super.onWindowFocusChanged(hasFocus); return; }
+         if (!hasFocus) stopRemotePc();
+         if (hasFocus) {
+             Tools.setFullscreen(this, setFullscreen());
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MinecraftGLSurface.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MinecraftGLSurface.java
+@@ -128,6 +128,21 @@
+      * @param touchpad the optional cursor-emulating touchpad, used for touch event processing
+      *                 when the cursor is not grabbed
+      */
++    public void startRemote(org.minecraftmobilegpu.android.RemoteGameOwner owner) {
++        if (mSurface != null || mNativeSurface != null) throw new IllegalStateException("surface already attached");
++        // No physical SurfaceView/TextureView is created in this mode.
++        mNativeSurface = owner.attachProducer();
++        windowWidth = org.minecraftmobilegpu.android.RemoteGameOwner.WIDTH;
++        windowHeight = org.minecraftmobilegpu.android.RemoteGameOwner.HEIGHT;
++        CallbackBridge.physicalWidth = windowWidth;
++        CallbackBridge.physicalHeight = windowHeight;
++        setupSDL(getContext(), mNativeSurface, (ViewGroup) getParent());
++        if (LauncherPreferences.PREF_GAMEPAD_FORCEDSDL_PASSTHRU)
++            CallbackBridge.notifyLauncher(CallbackBridge.NOTIF_TYPE_SDL, CallbackBridge.ACTION_INIT_LAUNCHER_INTEGRATION);
++        CallbackBridge.sendUpdateWindowSize(windowWidth,windowHeight);
++        realStart(mNativeSurface,true);
++    }
++
+     public void start(boolean isAlreadyRunning, AbstractTouchpad touchpad){
+         if(Tools.isAndroid8OrHigher()) setUpPointerCapture(touchpad);
+         mInGUIProcessor.setAbstractTouchpad(touchpad);
+@@ -459,6 +474,7 @@
+ 
+     /** Same as refreshSize, but allows you to force an immediate size update **/
+     public void refreshSize(boolean immediate) {
++        if (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null) return;
+         if(isInLayout() && !immediate) {
+             post(this::refreshSize);
+             return;
+@@ -496,12 +512,14 @@
+         CallbackBridge.sendUpdateWindowSize(windowWidth, windowHeight);
+     }
+ 
+-    private void realStart(Surface surface){
++    private void realStart(Surface surface) { realStart(surface,false); }
++
++    private void realStart(Surface surface,boolean remote){
+         // Initial size set. Request immedate refresh, otherwise the initial width and height for the game
+         // may be broken/unknown.
+-        refreshSize(true);
++        if (!remote) refreshSize(true);
+         // Ensures we run at correct refresh rate (should also NOT change the resolution being used)
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++        if (!remote && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+             float maxHz = 120f; // Set to 120 by default just to be safe
+             for (float altHz : getDisplay().getMode().getAlternativeRefreshRates()) {
+                 maxHz = Math.max(maxHz, altHz);
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/services/GameService.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/services/GameService.java
+@@ -23,6 +23,42 @@
+ public class GameService extends Service {
+     private static final WeakReference<Service> sGameService = new WeakReference<>(null);
+     private final LocalBinder mLocalBinder = new LocalBinder();
++    private static volatile org.minecraftmobilegpu.android.RemoteGameOwner sRemoteOwner;
++    private org.minecraftmobilegpu.video.VideoPump mRemotePump;
++    private net.kdt.pojavlaunch.GrabListener mRemoteGrab;
++    private android.os.PowerManager.WakeLock mRemoteWakeLock;
++
++    private void setRemoteAwake(boolean active) {
++        if (mRemoteWakeLock==null) return;
++        if (active && !mRemoteWakeLock.isHeld()) mRemoteWakeLock.acquire();
++        else if (!active && mRemoteWakeLock.isHeld()) mRemoteWakeLock.release();
++    }
++    public static org.minecraftmobilegpu.android.RemoteGameOwner remoteOwner() { return sRemoteOwner; }
++    public static void remoteSdlStopped() {
++        org.minecraftmobilegpu.android.RemoteGameOwner owner = sRemoteOwner;
++        if (owner != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
++            if (sRemoteOwner==owner) owner.accessory().stop();
++        });
++    }
++
++    private void shutdownRemote() {
++        setRemoteAwake(false);
++        if (mRemoteGrab != null) {
++            org.lwjgl.glfw.CallbackBridge.removeGrabListener(mRemoteGrab);
++            mRemoteGrab = null;
++        }
++        if (mRemotePump != null) {
++            try { mRemotePump.close(); }
++            catch (java.io.IOException ignored) {}
++            mRemotePump = null;
++        }
++        if (sRemoteOwner != null) {
++            try { sRemoteOwner.requestTermination(); }
++            catch (java.io.IOException | RuntimeException ignored) {}
++            // Do NOT clear/release an attached encoder. Explicit game-process
++            // termination below tears down renderer and its surface together.
++        }
++    }
+ 
+     @Override
+     public void onCreate() {
+@@ -32,6 +68,7 @@
+     @Override
+     public int onStartCommand(Intent intent, int flags, int startId) {
+         if(intent != null && intent.getBooleanExtra("kill", false)) {
++            shutdownRemote();
+             stopSelf();
+             Process.killProcess(Process.myPid());
+             return START_NOT_STICKY;
+@@ -63,7 +100,8 @@
+ 
+     @Override
+     public void onTaskRemoved(Intent rootIntent) {
+-        //At this point in time  only the game runs and the user poofed the window, time to die
++        // Task removal is the existing explicit full game termination gesture.
++        shutdownRemote();
+         stopSelf();
+         Process.killProcess(Process.myPid());
+     }
+@@ -74,7 +112,57 @@
+         return mLocalBinder;
+     }
+ 
+-    public static class LocalBinder extends Binder {
++    @Override public void onDestroy() {
++        boolean remote = sRemoteOwner != null;
++        shutdownRemote();
++        super.onDestroy();
++        if (remote) Process.killProcess(Process.myPid());
++    }
++
++    public class LocalBinder extends Binder {
+         public boolean isActive;
++
++        public org.minecraftmobilegpu.android.RemoteGameOwner startRemote() throws java.io.IOException {
++            if (isActive || sRemoteOwner != null) throw new IllegalStateException("game already started");
++            if (Build.VERSION.SDK_INT < 26) throw new java.io.IOException("Remote PC mode needs Android 8.0+");
++            android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
++            if (pm!=null) {
++                mRemoteWakeLock=pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"MobileGPU:remote-game");
++                mRemoteWakeLock.setReferenceCounted(false);
++            }
++            org.minecraftmobilegpu.android.RemoteGameOwner owner =
++                    new org.minecraftmobilegpu.android.RemoteGameOwner(GameService.this, MainActivity.createRemoteSink(),
++                            org.lwjgl.glfw.CallbackBridge::nativeRemoteInputReady,
++                            org.lwjgl.glfw.CallbackBridge::remoteSdlInputReady, focused -> {
++                        setRemoteAwake(focused);
++                        org.lwjgl.glfw.CallbackBridge.nativeSetWindowAttrib(net.kdt.pojavlaunch.LwjglGlfwKeycode.GLFW_VISIBLE,1);
++                        org.lwjgl.glfw.CallbackBridge.nativeSetWindowAttrib(net.kdt.pojavlaunch.LwjglGlfwKeycode.GLFW_FOCUSED,focused?1:0);
++                        org.lwjgl.glfw.CallbackBridge.nativeSetWindowAttrib(net.kdt.pojavlaunch.LwjglGlfwKeycode.GLFW_HOVERED,focused?1:0);
++                        if (org.lwjgl.glfw.CallbackBridge.remoteSdlInputReady())
++                            org.libsdl.app.SDLActivity.nativeFocusChanged(focused);
++                    });
++            sRemoteOwner=owner;
++            mRemoteGrab=grabbing->owner.accessory().captureChanged();
++            org.lwjgl.glfw.CallbackBridge.addGrabListener(mRemoteGrab);
++            android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
++            mRemotePump=new org.minecraftmobilegpu.video.VideoPump(owner.encoder(),
++                    owner.accessory()::sessionGeneration, owner.accessory()::sendVideo,
++                    generation->main.post(()->{
++                        if (sRemoteOwner!=owner) return;
++                        if (generation==0) {
++                            terminateRemote(); // encoder fatal while disconnected
++                        } else if (owner.accessory().sessionGeneration()==generation) {
++                            owner.accessory().stop();
++                        }
++                    }));
++            mRemotePump.start();
++            return owner;
++        }
++
++        public void terminateRemote() {
++            shutdownRemote();
++            stopSelf();
++            Process.killProcess(Process.myPid());
++        }
+     }
+ }
+--- a/app_pojavlauncher/src/main/java/org/libsdl/app/SDLSurface.java
++++ b/app_pojavlauncher/src/main/java/org/libsdl/app/SDLSurface.java
+@@ -129,6 +129,7 @@
+     // Called when we lose the surface
+     @Override
+     public void surfaceDestroyed(SurfaceHolder holder) {
++        if (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null) return;
+         if (!MinecraftGLSurface.sdlEnabled) return;
+         Log.v("SDL", "surfaceDestroyed()");
+ 
+@@ -149,6 +150,7 @@
+     @Override
+     public void surfaceChanged(SurfaceHolder holder,
+                                int format, int width, int height) {
++        if (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null) return;
+         if (!MinecraftGLSurface.sdlEnabled) return;
+         Log.v("SDL", "surfaceChanged()");
+ 
+@@ -228,6 +230,13 @@
+     }
+ 
+     public void nativeResize(int w, int h){
++        if (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null) {
++            mWidth=w; mHeight=h; mIsSurfaceReady=true;
++            SDLActivity.nativeSetScreenResolution(w,h,w,h,1.0f,
++                    org.minecraftmobilegpu.android.RemoteGameOwner.FPS);
++            SDLActivity.onNativeResize();
++            return;
++        }
+         DisplayMetrics realMetrics = new DisplayMetrics();
+         mDisplay.getRealMetrics( realMetrics );
+         SDLActivity.nativeSetScreenResolution(w, h, w, h, (float)realMetrics.densityDpi / 160.0f, mDisplay.getRefreshRate());
+--- a/app_pojavlauncher/src/main/java/org/libsdl/app/SDLActivity.java
++++ b/app_pojavlauncher/src/main/java/org/libsdl/app/SDLActivity.java
+@@ -1056,6 +1056,7 @@
+                 break;
+             case COMMAND_SET_KEEP_SCREEN_ON:
+             {
++                if (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null) break;
+                 if (context instanceof Activity) {
+                     Window window = mSingleton.getWindow();
+                     if (window != null) {
+@@ -1540,6 +1541,7 @@
+      * This method is called by SDL using JNI.
+      */
+     public static boolean showTextInput(int input_type, int x, int y, int w, int h) {
++        if (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null) return true;
+         // Transfer the task to the main thread as a Runnable
+         return commandHandler.post(new ShowTextInputTask(input_type, x, y, w, h));
+     }
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java
+@@ -987,6 +987,12 @@
+     public static DisplayMetrics currentDisplayMetrics;
+ 
+     public static void updateWindowSize(Activity activity) {
++        if (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null) {
++            // UI metrics cannot overwrite the persistent encoded game geometry.
++            CallbackBridge.physicalWidth=org.minecraftmobilegpu.android.RemoteGameOwner.WIDTH;
++            CallbackBridge.physicalHeight=org.minecraftmobilegpu.android.RemoteGameOwner.HEIGHT;
++            return;
++        }
+         currentDisplayMetrics = getDisplayMetrics(activity);
+ 
+         View dimensionView = activity.findViewById(R.id.dimension_tracker);
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/JREUtils.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/JREUtils.java
+@@ -457,8 +457,8 @@
+                 //"-Dorg.lwjgl.util.DebugFunctions=true",
+                 //"-Dorg.lwjgl.util.DebugLoader=true",
+                 // GLFW Stub width height
+-                "-Dglfwstub.windowWidth=" + Tools.getDisplayFriendlyRes(currentDisplayMetrics.widthPixels, LauncherPreferences.PREF_SCALE_FACTOR),
+-                "-Dglfwstub.windowHeight=" + Tools.getDisplayFriendlyRes(currentDisplayMetrics.heightPixels, LauncherPreferences.PREF_SCALE_FACTOR),
++                "-Dglfwstub.windowWidth=" + (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null ? CallbackBridge.windowWidth : Tools.getDisplayFriendlyRes(currentDisplayMetrics.widthPixels, LauncherPreferences.PREF_SCALE_FACTOR)),
++                "-Dglfwstub.windowHeight=" + (net.kdt.pojavlaunch.services.GameService.remoteOwner()!=null ? CallbackBridge.windowHeight : Tools.getDisplayFriendlyRes(currentDisplayMetrics.heightPixels, LauncherPreferences.PREF_SCALE_FACTOR)),
+                 "-Dglfwstub.initEgl=false",
+                 "-Dext.net.resolvPath=" +resolvFile,
+                 "-Dlog4j2.formatMsgNoLookups=true", //Log4j RCE mitigation
+--- a/app_pojavlauncher/src/main/AndroidManifest.xml
++++ b/app_pojavlauncher/src/main/AndroidManifest.xml
+@@ -24,6 +24,7 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+     <uses-permission android:name="android.permission.VIBRATE" />
++    <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <meta-data android:name="android.game_mode_config"
+         android:resource="@xml/game_mode_config" />
+     <application
+--- a/app_pojavlauncher/src/main/java/org/lwjgl/glfw/CallbackBridge.java
++++ b/app_pojavlauncher/src/main/java/org/lwjgl/glfw/CallbackBridge.java
+@@ -27,7 +27,11 @@
+ 
+ public class CallbackBridge {
+     public static final Choreographer sChoreographer = Choreographer.getInstance();
+-    private static boolean isGrabbing = false;
++    private static volatile boolean isGrabbing = false;
++    private static volatile boolean remoteSdlVideoReady;
++    public static boolean remoteSdlInputReady() {
++        return remoteSdlVideoReady && MinecraftGLSurface.sdlEnabled;
++    }
+     private static final ArrayList<GrabListener> grabListeners = new ArrayList<>();
+     // Use a weak reference here to avoid possibly statically referencing a Context.
+     private static @Nullable WeakReference<DirectGamepadEnableHandler> sDirectGamepadEnableHandler;
+@@ -281,6 +285,8 @@
+     public static final int ACTION_SEND_TEXTBOX_RECT = 1;
+     public static final int ACTION_INIT_CONTROLLER = 2;
+     public static final int ACTION_DEINIT_CONTROLLER = 3;
++    public static final int ACTION_REMOTE_SDL_VIDEO_READY = 4;
++    public static final int ACTION_REMOTE_SDL_VIDEO_STOP = 5;
+     /**
+      * Used for any sort of notification that needs to be given from the JRE side
+      * @return if notification successful
+@@ -291,6 +297,15 @@
+     public static boolean notifyLauncher(int type, int... action) {
+         switch (type) {
+             case NOTIF_TYPE_SDL:
++                if (action[0] == ACTION_REMOTE_SDL_VIDEO_READY) {
++                    remoteSdlVideoReady = MinecraftGLSurface.sdlEnabled;
++                    return remoteSdlVideoReady;
++                }
++                if (action[0] == ACTION_REMOTE_SDL_VIDEO_STOP) {
++                    remoteSdlVideoReady = false;
++                    net.kdt.pojavlaunch.services.GameService.remoteSdlStopped();
++                    return true;
++                }
+                 if (action[0] == ACTION_INIT_LAUNCHER_INTEGRATION) {
+                     try {
+                         // We need to load this ourselves because some mods skip loading it due to
+--- a/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/glfw/CallbackBridge.java
++++ b/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/glfw/CallbackBridge.java
+@@ -23,6 +23,8 @@
+     public static final int SDL = 0;
+     // Notification actions
+     public static final int INIT = 0;
++    public static final int REMOTE_SDL_VIDEO_READY = 4;
++    public static final int REMOTE_SDL_VIDEO_STOP = 5;
+ 
+     public static boolean sGamepadDirectEnabled;
+     
+--- a/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/sdl/SDLInit.java
++++ b/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/sdl/SDLInit.java
+@@ -64,6 +64,8 @@
+             SDL_PROP_APP_METADATA_URL_STRING        = "SDL.app.metadata.url",
+             SDL_PROP_APP_METADATA_TYPE_STRING       = "SDL.app.metadata.type";
+ 
++    private static boolean launcherSdlInitialized;
++
+     protected SDLInit() {
+         throw new UnsupportedOperationException();
+     }
+@@ -72,9 +74,12 @@
+     /** {@code bool SDL_Init(SDL_InitFlags flags)} */
+     @NativeType("bool")
+     public static boolean SDL_Init(@NativeType("SDL_InitFlags") int flags) {
+-        CallbackBridge.nativeNotifyLauncher(CallbackBridge.SDL, CallbackBridge.INIT);
++        launcherSdlInitialized = CallbackBridge.nativeNotifyLauncher(CallbackBridge.SDL, CallbackBridge.INIT);
+         long __functionAddress = Functions.Init;
+-        return invokeZ(flags, __functionAddress);
++        boolean initialized = invokeZ(flags, __functionAddress);
++        if (initialized && (flags & SDL_INIT_VIDEO) != 0)
++            CallbackBridge.nativeNotifyLauncher(CallbackBridge.SDL, CallbackBridge.REMOTE_SDL_VIDEO_READY);
++        return initialized;
+     }
+ 
+     // --- [ SDL_InitSubSystem ] ---
+@@ -82,14 +87,21 @@
+     /** {@code bool SDL_InitSubSystem(SDL_InitFlags flags)} */
+     @NativeType("bool")
+     public static boolean SDL_InitSubSystem(@NativeType("SDL_InitFlags") int flags) {
++        if ((flags & SDL_INIT_VIDEO) != 0 && !launcherSdlInitialized)
++            launcherSdlInitialized = CallbackBridge.nativeNotifyLauncher(CallbackBridge.SDL, CallbackBridge.INIT);
+         long __functionAddress = Functions.InitSubSystem;
+-        return invokeZ(flags, __functionAddress);
++        boolean initialized = invokeZ(flags, __functionAddress);
++        if (initialized && (flags & SDL_INIT_VIDEO) != 0)
++            CallbackBridge.nativeNotifyLauncher(CallbackBridge.SDL, CallbackBridge.REMOTE_SDL_VIDEO_READY);
++        return initialized;
+     }
+ 
+     // --- [ SDL_QuitSubSystem ] ---
+ 
+     /** {@code void SDL_QuitSubSystem(SDL_InitFlags flags)} */
+     public static void SDL_QuitSubSystem(@NativeType("SDL_InitFlags") int flags) {
++        if ((flags & SDL_INIT_VIDEO) != 0)
++            CallbackBridge.nativeNotifyLauncher(CallbackBridge.SDL, CallbackBridge.REMOTE_SDL_VIDEO_STOP);
+         long __functionAddress = Functions.QuitSubSystem;
+         invokeV(flags, __functionAddress);
+     }
+@@ -107,6 +119,7 @@
+ 
+     /** {@code void SDL_Quit(void)} */
+     public static void SDL_Quit() {
++        CallbackBridge.nativeNotifyLauncher(CallbackBridge.SDL, CallbackBridge.REMOTE_SDL_VIDEO_STOP);
+         long __functionAddress = Functions.Quit;
+         invokeV(__functionAddress);
+     }
+--- a/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/sdl/SDLMouse.java
++++ b/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/sdl/SDLMouse.java
+@@ -248,7 +248,7 @@
+             check(window);
+         }
+         boolean result = invokePZ(window, enabled, __functionAddress);
+-        CallbackBridge.nativeSetGrabbing(enabled);
++        if (result) CallbackBridge.nativeSetGrabbing(enabled);
+         return result;
+     }
+ 

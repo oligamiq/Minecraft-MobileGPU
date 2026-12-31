@@ -1,0 +1,322 @@
+--- a/app_pojavlauncher/src/main/java/org/lwjgl/glfw/CallbackBridge.java
++++ b/app_pojavlauncher/src/main/java/org/lwjgl/glfw/CallbackBridge.java
+@@ -112,6 +112,42 @@
+             }
+         }
+     }
++
++    // Remote input is already in GLFW coordinates; do not synthesize Android KeyEvents.
++    // The stock boolean wrapper loses GLFW_REPEAT and adds typed characters.
++    public static void sendRemoteKey(int key, int scan, int action, int modifiers) {
++        int androidKey = 0;
++        if (MinecraftGLSurface.sdlEnabled) {
++            androidKey = EfficientAndroidLWJGLKeycode.getAndroidKeycode(key);
++            if (androidKey == KeyEvent.KEYCODE_UNKNOWN)
++                throw new IllegalArgumentException("SDL has no mapping for remote key");
++        }
++        nativeSendKey(key, scan, action, modifiers);
++        if (MinecraftGLSurface.sdlEnabled) {
++            if (action == 0) SDLActivity.onNativeKeyUp(androidKey);
++            else SDLActivity.onNativeKeyDown(androidKey);
++        }
++    }
++
++    public static void sendRemoteText(String text) {
++        // Do not synthesize keys for committed text. Send entire Unicode code points.
++        for (int i = 0; i < text.length();) {
++            int cp = text.codePointAt(i);
++            nativeSendCharMods(cp, 0);
++            nativeSendChar(cp);
++            i += Character.charCount(cp);
++        }
++        if (MinecraftGLSurface.sdlEnabled)
++            SDLInputConnection.nativeCommitText(text, 1);
++    }
++
++    public static void sendRemoteRelative(float dx, float dy) {
++        deltaX = dx;
++        deltaY = dy;
++        sendCursorPos(mouseX + dx, mouseY + dy);
++    }
++
++    public static native boolean nativeRemoteInputReady();
+ 
+     public static void sendChar(char keychar, int modifiers){
+         // Only an EditText goes through here, that means emojis are allowed, so no isISOControl
+@@ -386,9 +422,9 @@
+ 
+     @Keep @CriticalNative public static native void nativeSetUseInputStackQueue(boolean useInputStackQueue);
+ 
+-    @Keep @CriticalNative private static native boolean nativeSendChar(char codepoint);
++    @Keep @CriticalNative private static native boolean nativeSendChar(int codepoint);
+     // GLFW: GLFWCharModsCallback deprecated, but is Minecraft still use?
+-    @Keep @CriticalNative private static native boolean nativeSendCharMods(char codepoint, int mods);
++    @Keep @CriticalNative private static native boolean nativeSendCharMods(int codepoint, int mods);
+     @Keep @CriticalNative private static native void nativeSendKey(int key, int scancode, int action, int mods);
+     // private static native void nativeSendCursorEnter(int entered);
+     @Keep @CriticalNative private static native void nativeSendCursorPos(float x, float y);
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/EfficientAndroidLWJGLKeycode.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/EfficientAndroidLWJGLKeycode.java
+@@ -16,7 +16,7 @@
+     //The value its LWJGL equivalent.
+     private static final int KEYCODE_COUNT = 106;
+     private static final int[] sAndroidKeycodes = new int[KEYCODE_COUNT];
+-    private static final int[] sLwjglKeycodesReversed = new int[LwjglGlfwKeycode.GLFW_KEY_LAST];
++    private static final int[] sLwjglKeycodesReversed = new int[LwjglGlfwKeycode.GLFW_KEY_LAST + 1];
+     private static final short[] sLwjglKeycodes = new short[KEYCODE_COUNT];
+     private static String[] androidKeyNameArray; /* = new String[androidKeycodes.length]; */
+     private static int mTmpCount = 0;
+@@ -229,7 +229,12 @@
+     public static int getAndroidKeycode(int lwjglGlfwKeycode){
+         if (lwjglGlfwKeycode == LwjglGlfwKeycode.GLFW_KEY_2) return KeyEvent.KEYCODE_2;
+         if (lwjglGlfwKeycode == LwjglGlfwKeycode.GLFW_KEY_3) return KeyEvent.KEYCODE_3;
+-        return sAndroidKeycodes[sLwjglKeycodesReversed[lwjglGlfwKeycode]];
++        if (lwjglGlfwKeycode < 0 || lwjglGlfwKeycode >= sLwjglKeycodesReversed.length)
++            return KeyEvent.KEYCODE_UNKNOWN;
++        int index = sLwjglKeycodesReversed[lwjglGlfwKeycode];
++        if (index < 0 || index >= sLwjglKeycodes.length || sLwjglKeycodes[index] != lwjglGlfwKeycode)
++            return KeyEvent.KEYCODE_UNKNOWN;
++        return sAndroidKeycodes[index];
+     }
+ 
+     private static final char[] buffer = new char[1];
+--- a/app_pojavlauncher/src/main/jni/input_bridge_v3.c
++++ b/app_pojavlauncher/src/main/jni/input_bridge_v3.c
+@@ -333,7 +333,7 @@
+     return result;
+ }
+ 
+-jboolean critical_send_char(jchar codepoint) {
++jboolean critical_send_char(jint codepoint) {
+     if (pojav_environ->GLFW_invoke_Char && pojav_environ->isInputReady) {
+         if (pojav_environ->isUseStackQueueCall) {
+             sendData(EVENT_TYPE_CHAR, codepoint, 0, 0, 0);
+@@ -345,11 +345,11 @@
+     return JNI_FALSE;
+ }
+ 
+-jboolean noncritical_send_char(__attribute__((unused)) JNIEnv* env, __attribute__((unused)) jclass clazz, jchar codepoint) {
++jboolean noncritical_send_char(__attribute__((unused)) JNIEnv* env, __attribute__((unused)) jclass clazz, jint codepoint) {
+     return critical_send_char(codepoint);
+ }
+ 
+-jboolean critical_send_char_mods(jchar codepoint, jint mods) {
++jboolean critical_send_char_mods(jint codepoint, jint mods) {
+     if (pojav_environ->GLFW_invoke_CharMods && pojav_environ->isInputReady) {
+         if (pojav_environ->isUseStackQueueCall) {
+             sendData(EVENT_TYPE_CHAR_MODS, (int) codepoint, mods, 0, 0);
+@@ -361,7 +361,7 @@
+     return JNI_FALSE;
+ }
+ 
+-jboolean noncritical_send_char_mods(__attribute__((unused)) JNIEnv* env, __attribute__((unused)) jclass clazz, jchar codepoint, jint mods) {
++jboolean noncritical_send_char_mods(__attribute__((unused)) JNIEnv* env, __attribute__((unused)) jclass clazz, jint codepoint, jint mods) {
+     return critical_send_char_mods(codepoint, mods);
+ }
+ /*
+@@ -409,9 +409,16 @@
+    ({ __typeof__ (a) _a = (a); \
+        __typeof__ (b) _b = (b); \
+      _a > _b ? _a : _b; })
++JNIEXPORT jboolean JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeRemoteInputReady(JNIEnv* env, jclass clazz) {
++    (void)env;
++    (void)clazz;
++    return pojav_environ && pojav_environ->isInputReady ? JNI_TRUE : JNI_FALSE;
++}
++
+ void critical_send_key(jint key, jint scancode, jint action, jint mods) {
++    if (key < 0 || key > 348 || action < 0 || action > 2) return;
+     if (pojav_environ->GLFW_invoke_Key && pojav_environ->isInputReady) {
+-        pojav_environ->keyDownBuffer[max(0, key-31)] = (jbyte) action;
++        pojav_environ->keyDownBuffer[max(0, key-31)] = (jbyte) (action != 0);
+         if (pojav_environ->isUseStackQueueCall) {
+             sendData(EVENT_TYPE_KEY, key, scancode, action, mods);
+         } else {
+@@ -424,6 +431,7 @@
+ }
+ 
+ void critical_send_mouse_button(jint button, jint action, jint mods) {
++    if (button < 0 || button > 7 || action < 0 || action > 1) return;
+     if (pojav_environ->GLFW_invoke_MouseButton && pojav_environ->isInputReady) {
+         pojav_environ->mouseDownBuffer[max(0, button)] = (jbyte) action;
+         if (pojav_environ->isUseStackQueueCall) {
+@@ -502,8 +510,8 @@
+ }
+ const static JNINativeMethod critical_fcns[] = {
+         {"nativeSetUseInputStackQueue", "(Z)V", critical_set_stackqueue},
+-        {"nativeSendChar", "(C)Z", critical_send_char},
+-        {"nativeSendCharMods", "(CI)Z", critical_send_char_mods},
++        {"nativeSendChar", "(I)Z", critical_send_char},
++        {"nativeSendCharMods", "(II)Z", critical_send_char_mods},
+         {"nativeSendKey", "(IIII)V", critical_send_key},
+         {"nativeSendCursorPos", "(FF)V", critical_send_cursor_pos},
+         {"nativeSendMouseButton", "(III)V", critical_send_mouse_button},
+@@ -513,8 +521,8 @@
+ 
+ const static JNINativeMethod noncritical_fcns[] = {
+         {"nativeSetUseInputStackQueue", "(Z)V", noncritical_set_stackqueue},
+-        {"nativeSendChar", "(C)Z", noncritical_send_char},
+-        {"nativeSendCharMods", "(CI)Z", noncritical_send_char_mods},
++        {"nativeSendChar", "(I)Z", noncritical_send_char},
++        {"nativeSendCharMods", "(II)Z", noncritical_send_char_mods},
+         {"nativeSendKey", "(IIII)V", noncritical_send_key},
+         {"nativeSendCursorPos", "(FF)V", noncritical_send_cursor_pos},
+         {"nativeSendMouseButton", "(III)V", noncritical_send_mouse_button},
+--- a/jre_lwjgl3glfw/lwjgl-3.3.3/src/main/java/org/lwjgl/glfw/GLFW.java
++++ b/jre_lwjgl3glfw/lwjgl-3.3.3/src/main/java/org/lwjgl/glfw/GLFW.java
+@@ -545,7 +545,7 @@
+     public static boolean mGLFWIsInputReady;
+     private static boolean mGLFWInputPumping;
+     private static boolean mGLFWWindowVisibleOnCreation = true;
+-    public static final ByteBuffer keyDownBuffer = ByteBuffer.allocateDirect(317);
++    public static final ByteBuffer keyDownBuffer = ByteBuffer.allocateDirect(GLFW_KEY_LAST - 31 + 1);
+     public static final ByteBuffer mouseDownBuffer = ByteBuffer.allocateDirect(8);
+ 
+     private static final String PROP_WINDOW_WIDTH = "glfwstub.windowWidth";
+@@ -1343,9 +1343,6 @@
+     }
+ 
+     public static int glfwGetKey(@NativeType("GLFWwindow *") long window, int key) {
+-        // This is jank, anything asking for int 348 results in an IndexOutOfBounds because idk.
+-        // Probably an off-by-one error. This is the 'fix'
+-        if (key == GLFW_KEY_LAST){return GLFW_KEY_LAST;}
+         return keyDownBuffer.get(Math.max(0, key-31));
+     }
+ 
+--- a/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/glfw/GLFW.java
++++ b/jre_lwjgl3glfw/lwjgl-3.4.1/src/main/java/org/lwjgl/glfw/GLFW.java
+@@ -557,7 +557,7 @@
+     public static boolean mGLFWIsInputReady;
+     private static boolean mGLFWInputPumping;
+     private static boolean mGLFWWindowVisibleOnCreation = true;
+-    public static final ByteBuffer keyDownBuffer = ByteBuffer.allocateDirect(317);
++    public static final ByteBuffer keyDownBuffer = ByteBuffer.allocateDirect(GLFW_KEY_LAST - 31 + 1);
+     public static final ByteBuffer mouseDownBuffer = ByteBuffer.allocateDirect(8);
+ 
+     private static final String PROP_WINDOW_WIDTH = "glfwstub.windowWidth";
+@@ -1382,9 +1382,6 @@
+     }
+ 
+     public static int glfwGetKey(@NativeType("GLFWwindow *") long window, int key) {
+-        // This is jank, anything asking for int 348 results in an IndexOutOfBounds because idk.
+-        // Probably an off-by-one error. This is the 'fix'
+-        if (key == GLFW_KEY_LAST){return GLFW_KEY_LAST;}
+         return keyDownBuffer.get(Math.max(0, key-31));
+     }
+ 
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MainActivity.java
+@@ -118,6 +118,16 @@
+     public ArrayAdapter<String> ingameControlsEditorArrayAdapter;
+     public AdapterView.OnItemClickListener ingameControlsEditorListener;
+     private GameService.LocalBinder mServiceBinder;
++    private org.minecraftmobilegpu.android.AccessoryController mRemotePc;
++    private final GrabListener mRemoteGrab = grabbing -> {
++        if (mRemotePc != null) mRemotePc.captureChanged();
++    };
++
++    // Foreground-only initial integration. The final remote-owned renderer/service
++    // must move ownership out of Activity and distinguish PC focus from phone UI.
++    public void stopRemotePc() {
++        if (mRemotePc != null) mRemotePc.stop();
++    }
+ 
+     private QuickSettingSideDialog mQuickSettingSideDialog;
+ 
+@@ -138,6 +148,26 @@
+         initLayout(R.layout.activity_basemain);
+         CallbackBridge.addGrabListener(touchpad);
+         CallbackBridge.addGrabListener(minecraftGLView);
++        mRemotePc = new org.minecraftmobilegpu.android.AccessoryController(
++                this, new org.minecraftmobilegpu.android.RemoteSession.Sink() {
++            public boolean grabbing() { return CallbackBridge.isGrabbing(); }
++            public void key(int k, int s, int a, int m) {
++                CallbackBridge.sendRemoteKey(k, s, a, m);
++            }
++            public void button(int b, int a, int m) {
++                if (MinecraftGLSurface.sdlEnabled && b > 4)
++                    throw new IllegalArgumentException("SDL supports only five mouse buttons");
++                CallbackBridge.sendMouseKeycode(b, m, a != 0);
++            }
++            public void relative(float x, float y) { CallbackBridge.sendRemoteRelative(x, y); }
++            public void absolute(float x, float y) {
++                CallbackBridge.sendCursorPos(x * Math.max(0, windowWidth - 1),
++                        y * Math.max(0, windowHeight - 1));
++            }
++            public void scroll(float x, float y) { CallbackBridge.sendScroll(x, y); }
++            public void text(String text) { CallbackBridge.sendRemoteText(text); }
++        }, CallbackBridge::nativeRemoteInputReady);
++        CallbackBridge.addGrabListener(mRemoteGrab);
+ 
+         if (Tools.hasTouchController(new File(gameDirPath)) || LauncherPreferences.PREF_FORCE_ENABLE_TOUCHCONTROLLER) {
+             TouchControllerUtils.initialize(this, touchControllerInputView);
+@@ -259,8 +289,9 @@
+ 
+ 
+             // Menu
+-            gameActionArrayAdapter = new ArrayAdapter<>(this,
+-                    android.R.layout.simple_list_item_1, getResources().getStringArray(R.array.menu_ingame));
++            gameActionArrayAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
++                    new java.util.ArrayList<>(java.util.Arrays.asList(getResources().getStringArray(R.array.menu_ingame))));
++            gameActionArrayAdapter.add("Remote PC (USB): start / stop");
+             gameActionClickListener = (parent, view, position, id) -> {
+                 switch(position) {
+                     case 0: dialogForceClose(MainActivity.this); break;
+@@ -268,6 +299,7 @@
+                     case 2: dialogSendCustomKey(); break;
+                     case 3: openQuickSettings(); break;
+                     case 4: openCustomControls(); break;
++                    case 5: if (mRemotePc != null) mRemotePc.toggle(); break;
+                 }
+                 drawerLayout.closeDrawers();
+             };
+@@ -353,6 +385,7 @@
+ 
+     @Override
+     protected void onPause() {
++        stopRemotePc();
+         mGyroControl.disable();
+         if (CallbackBridge.isGrabbing()){
+             sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE);
+@@ -374,12 +407,15 @@
+ 
+     @Override
+     protected void onStop() {
++        stopRemotePc();
+         CallbackBridge.nativeSetWindowAttrib(LwjglGlfwKeycode.GLFW_VISIBLE, 0);
+         super.onStop();
+     }
+ 
+     @Override
+     protected void onDestroy() {
++        CallbackBridge.removeGrabListener(mRemoteGrab);
++        if (mRemotePc != null) { mRemotePc.close(); mRemotePc = null; }
+         super.onDestroy();
+         CallbackBridge.removeGrabListener(touchpad);
+         CallbackBridge.removeGrabListener(minecraftGLView);
+@@ -711,6 +747,7 @@
+ 
+     @Override
+     public void onWindowFocusChanged(boolean hasFocus) {
++        if (!hasFocus) stopRemotePc();
+         if (hasFocus) {
+             Tools.setFullscreen(this, setFullscreen());
+         }
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MinecraftGLSurface.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/MinecraftGLSurface.java
+@@ -170,6 +170,7 @@
+ 
+                 @Override
+                 public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
++                    ((MainActivity)getContext()).stopRemotePc();
+                     /*
+                     Surface recreation in SurfaceView happens very often. When tabbing back in from
+                     out, when minimizing floating window, when turning into floating window, etc.
+@@ -214,6 +215,7 @@
+ 
+                 @Override
+                 public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
++                    ((MainActivity)getContext()).stopRemotePc();
+                     /*
+                     Surface recreation in TextureView can only really happen once, when turning
+                     into a floating window. Subsequent turns to floating window no longer trigger

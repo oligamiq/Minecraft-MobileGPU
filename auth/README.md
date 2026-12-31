@@ -2,8 +2,8 @@
 
 ## Status / release gate
 
-This module is a Java 8 device-authorization state machine and a proposed
-Amethyst logging-redaction patch. It is **not yet a working Minecraft login
+This module is a Java 8 device-authorization state machine, Android HTTPS
+backend, and proposed Amethyst logging-redaction patch. It is **not yet a working Minecraft login
 provider**. The tests use a fake HTTP responder and monotonic clock, not
 Microsoft accounts or network requests. The remote session must keep login
 disabled until the following prerequisites are verified by the app owner:
@@ -48,14 +48,19 @@ The controller must use an attempt identity/generation to prevent an already
 returned result from being applied after the user ends a session. Never store
 the device code, log codes/tokens/forms/URLs with secrets, or send tokens to PC.
 
-The Http interface is a narrow transport boundary. Once configuration is
-verified, supply an Android-local HTTPS adapter (prefer an applicable supported
-Microsoft library, otherwise form-urlencoded HTTPS as documented). It must
-validate platform TLS, reject redirects, bound network timeouts and JSON sizes,
-parse OAuth errors without logging any data, and disconnect/cancel on session
-stop. It must not accept arbitrary URL overrides or send forms over USB. An
-actual network adapter is deliberately not enabled/provided here because
-app-registration eligibility is not verified.
+The Http interface is a narrow transport boundary. AndroidDeviceFlowHttp in
+src/android/java supplies an Android-local form-POST adapter, with default
+platform TLS and hostname verification, fixed endpoint and exact field
+allowlists, redirect rejection, 10-second connect/read timeouts and a 64 KiB
+response limit. It decodes strict UTF-8 JSON into only the known fields, handles
+OAuth 4xx errors and sanitizes transport/protocol failures. Malformed responses
+terminate the flow, transient I/O errors back off. Neither forms nor response
+bodies are logged. Close this adapter on session cancel/disconnect, together
+with DeviceFlow.cancel. The Android adapter constructor also requires verified
+registration. It has not been enabled or tested with live Microsoft endpoints;
+app-registration eligibility is still unverified. The core HTTPS implementation
+is tested with fake HTTPS connections and no network. Compile against the
+Android SDK jar to check platform API compatibility.
 
 ## Proposed future wire extension (not activated)
 
@@ -63,7 +68,7 @@ Protocol v1 must continue rejecting 0x30 through 0x3f. After review, an extensio
 could define 0x30 AUTH_CHALLENGE, Android -> PC only, as one bounded record:
 u16 BE code length (1..32), ASCII alphanumeric/hyphen code bytes, u16 BE URI
 length (1..128), exact allowlisted ASCII HTTPS URI bytes, u32 BE expiry seconds
-(positive). Require active, locally authorized session, exact payload size,
+(1..2147483647, matching Android integer range). Require active, locally authorized session, exact payload size,
 no trailing bytes. The PC repeats the exact URI allowlist; no userinfo, port,
 query, fragment, alternate hosts or arbitrary redirects. Do not send device
 code, state, access/refresh token, account profile, credentials, or arbitrary
@@ -71,7 +76,12 @@ JSON. Device code is never the human user code. On disconnect or expiration
 clear the challenge. If separately approved, 0x31 AUTH_CANCEL is an empty
 PC -> Android advisory stop, never a start request or a method of enabling auth.
 Any future status display must distinguish Microsoft-token receipt from a
-verified Minecraft account. No changes to protocol/ are made by this module.
+verified Minecraft account. No changes to protocol/ are made by this module. Proposed Java payload codec
+AuthChallengeCodec and corresponding C++ parser in pc/auth_challenge.hpp
+implement strict bounds and the same exact allowlist; they are not wired
+to protocol v1 and cannot dispatch or launch a browser. A future PC UI must
+open the system browser only on an explicit user action using a safe OS API,
+not a shell command, and discard the code at expiry/disconnect.
 
 ## Exact Amethyst integration review
 
@@ -139,11 +149,18 @@ References:
 
 ## Verification
 
-Run `./auth/test.sh` from repo root (JDK with --release 8). It verifies
+Run `./auth/test.sh` from repo root (JDK with --release 8, C++17 compiler). It verifies
 local-opt-in and registration gates, fixed endpoint/form shape, exact poll
 timing, pending/slow-down, denial/expiry, transport backoff, cancellation even
 while a request is in flight, invalid verification URLs and malformed results.
 No network or Android hardware is required. Tests never print credentials.
+HttpsDeviceFlowHttpTest checks URL and form allowlists, form encoding, redirect
+rejection, default connection settings, bounded reads, invalid UTF-8, OAuth
+error body handling and sanitized/disconnected failure paths. Java and C++
+challenge payload tests validate the same fixture and reject truncation,
+trailing data, malformed code, unsafe URI variants, and invalid expiry.
+Android adapter compile check (from repo root):
+`javac --release 8 -cp android-sdk/platforms/android-37.0/android.jar -d <temporary-dir> auth/src/main/java/mobilegpu/auth/*.java auth/src/android/java/mobilegpu/auth/*.java`.
 
 Check redaction patch without touching upstream:
 `git -C Amethyst-Android apply --check "$PWD/auth/amethyst-redact-auth.patch"`.

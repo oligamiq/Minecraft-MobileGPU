@@ -15,11 +15,13 @@ public final class DeviceFlowTest {
         Map<String, String> lastForm;
         int calls;
         boolean fail;
+        boolean malformed;
         Runnable duringPost;
         public Map<String,Object> post(URI uri, Map<String,String> form) throws IOException {
             lastUri = uri; lastForm = form; calls++;
             if (duringPost != null) duringPost.run();
             if (fail) throw new IOException("private");
+            if (malformed) throw new DeviceFlow.HttpProtocolException();
             return replies.remove();
         }
     }
@@ -98,6 +100,10 @@ public final class DeviceFlowTest {
         c.now+=5000;
         check(f.poll()==null && f.state()==DeviceFlow.State.EXPIRED,"expire during poll discards tokens");
         h.duringPost=null;
+        f=flow(c,h,true); h.replies.add(challenge("https://www.microsoft.com/link",60)); f.start(true);
+        h.malformed=true; c.now+=5000; f.poll();
+        check(f.state()==DeviceFlow.State.ERROR,"malformed HTTP response is terminal");
+        h.malformed=false;
         System.out.println("DeviceFlowTest PASS");
     }
 }
