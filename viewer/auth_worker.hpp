@@ -2,12 +2,13 @@
 #include "auth_controller.hpp"
 #include <atomic>
 #include <condition_variable>
+#include <functional>
+#include <vector>
 #include <memory>
 #include <thread>
 
 namespace mcpg::viewer {
 struct ViewerAuthCallbacks {
-    std::function<void(const std::vector<uint8_t>&)> challenge;
     std::function<void(uint8_t)> state,result;
     std::function<void()> pong;
 };
@@ -17,12 +18,13 @@ public:
     virtual void start()=0; // HELLO + explicit authorization request
     virtual void readOne()=0;
     virtual void ping(const std::vector<uint8_t>&)=0;
+    virtual void sendCode(const std::string&)=0;
     virtual void cancel()=0; // explicit cancellation, serialized writes
     virtual void stop()noexcept=0;
 };
 /** Launcher session only. No game input/video or URL opening in callbacks. */
 class AuthWorker {
-    using Clock=AuthController::Clock;
+    using Clock=std::chrono::steady_clock;
     AuthController controller_;
     std::unique_ptr<ViewerAuthLink> link_;
     std::thread reader_,heartbeat_;
@@ -43,7 +45,6 @@ class AuthWorker {
     }
     ViewerAuthCallbacks callbacks(){
         return {
-            [this](const auto& payload){controller_.onChallenge(payload,Clock::now());},
             [this](uint8_t s){controller_.onState(static_cast<AuthState>(s));},
             [this](uint8_t r){controller_.onResult(static_cast<AuthResult>(r));terminal_=true;},
             [this]{pending_=false;}
@@ -95,6 +96,12 @@ public:
         try{heartbeat_=std::thread([this]{heartbeatLoop();});}catch(...){stop();throw;}
     }
     AuthController& controller(){return controller_;}
+    /** Explicit user paste; ignored unless the phone is waiting for it. */
+    bool submit(const std::string& code){
+        if(!ready_||stopping_||!controller_.takeSubmission())return false;
+        try{link_->sendCode(code);}catch(const std::exception& e){fail(e.what());return false;}
+        return true;
+    }
     std::string error()const{std::lock_guard<std::mutex> lock(errorMutex_);return error_;}
     /** Explicit user cancellation. Android also cancels on loss of session. */
     void cancel(){

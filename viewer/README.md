@@ -52,11 +52,12 @@ remain to be measured.
 
 ## Sign-in window
 
-`mobilegpu-viewer --login BUS-PORT[.PORT...]` opens a separate launcher-mode
-session (`auth_link.hpp`): it shows the public user code and official URI, and
-opens the browser or copies the code only on a local key press. The Android
-launcher side is not wired to the USB accessory yet, so this cannot complete
-against the current APK.
+1. PC: `mobilegpu-viewer --login BUS-PORT[.PORT...]`
+2. Phone: add a Microsoft account (opens Sign in with PC), press Connect.
+3. PC: press O, sign in in the browser, copy the whole address of the blank
+   page, press V. The clipboard is cleared after the code is sent.
+
+Not yet verified on a real device or account.
 
 ## Integrated desktop application
 

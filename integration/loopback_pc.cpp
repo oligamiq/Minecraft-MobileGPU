@@ -97,7 +97,7 @@ void login(const std::string& mode,PipeBackend& backend){
     AoaTransport transport(backend);
     AuthWorker worker([&](ViewerAuthCallbacks cb){return std::make_unique<AoaAuthLink>(transport,selected,std::move(cb));});
     worker.start();
-    auto view=[&]{return worker.controller().view(AuthController::Clock::now());};
+    auto view=[&]{return worker.controller().view();};
     auto until=[&](auto done){
         const auto deadline=Clock::now()+std::chrono::seconds(8);
         while(!done()){
@@ -105,20 +105,14 @@ void login(const std::string& mode,PipeBackend& backend){
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
     };
-    if(mode=="login-success"){
-        until([&]{return view().challenge.has_value();});
-        CHECK(view().challenge->user_code=="FAKE-123");
-        int opened=0;
-        CHECK(worker.controller().openBrowser(AuthController::Clock::now(),[&](const std::string&){++opened;return true;})&&opened==1);
+    until([&]{return view().state==AuthState::AwaitingBrowser;});
+    if(mode=="login-cancel")worker.cancel();
+    else{
+        const auto code=parseRedirect(std::string(REDIRECT_PREFIX)+"code=M.C5%21fake*%24&state=s1","s1");
+        CHECK(code&&worker.submit(*code));
         until([&]{return view().result.has_value();});
-        CHECK(view().result==AuthResult::Success);worker.stop();
-    }else if(mode=="login-gated"){
-        until([&]{return view().result.has_value();});
-        CHECK(view().result==AuthResult::Unavailable&&!view().challenge);worker.stop();
-    }else{
-        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-        CHECK(worker.error().empty()&&!view().challenge&&!view().result);
-        worker.cancel();
+        CHECK(view().result==(mode=="login-success"?AuthResult::Success:AuthResult::Unavailable));
+        worker.stop();
     }
     CHECK(worker.error().empty());
     std::cout<<"PASS C++ AoaAuthLink "<<mode<<"\n";
@@ -129,7 +123,7 @@ int main(int argc,char**argv){
     try{
         const std::string mode=argv[1];
         if(mode.rfind("login-",0)==0){
-            CHECK(mode=="login-success"||mode=="login-gated"||mode=="login-cancel");
+            CHECK(mode=="login-success"||mode=="login-failed"||mode=="login-cancel");
             PipeBackend pipes(argv[2],argv[3]);login(mode,pipes);return 0;
         }
         CHECK(mode=="good"||mode=="malformed"||mode=="disconnect");

@@ -9,12 +9,12 @@ test -z "$(git -C "$up" status --porcelain)"
 test "$(git -C "$up/MioLibPatcher" rev-parse HEAD)" = 9a1f807f2b8e7abfd921a3ed5a69e23ed6540b0c
 test "$(git -C "$up/androidnsbypass" rev-parse HEAD)" = 9f57982abf007aacc45becfc9328ae06fa6bbe3b
 git -C "$up" switch -c mcpg/aoa-integration
-for patch in android/patches/amethyst-input.patch android/patches/amethyst-remote-surface.patch auth/amethyst-redact-auth.patch; do
+for patch in android/patches/amethyst-input.patch android/patches/amethyst-remote-surface.patch auth/amethyst-redact-auth.patch android/patches/amethyst-pc-signin.patch; do
     git -C "$up" apply --check "$root/$patch"
     git -C "$up" apply "$root/$patch"
 done
 target="$up/app_pojavlauncher/src/main/java"
-for src in protocol/java/src/main/java android/src/main/java video/src/main/java auth/src/main/java auth/src/android/java; do
+for src in protocol/java/src/main/java android/src/main/java video/src/main/java; do
     cp -R "$root/$src/." "$target/"
 done
 ( cd "$up"; ./scripts/languagelist_updater.sh )

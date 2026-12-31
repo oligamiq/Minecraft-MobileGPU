@@ -1,3 +1,6 @@
+> Superseded: sign-in now uses the PC-browser authorization code flow in the
+> spec. The device-flow code below is kept for reference and is not packaged.
+
 # PC browser authentication (Android-local OAuth state)
 
 ## Status / release gate

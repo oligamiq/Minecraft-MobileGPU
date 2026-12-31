@@ -11,7 +11,6 @@ javac --release 8 -Xlint:all,-options -Werror -d build-integration/classes \
   android/src/main/java/org/minecraftmobilegpu/android/RemoteSession.java \
   video/src/main/java/org/minecraftmobilegpu/video/FrameQueue.java \
   video/src/main/java/org/minecraftmobilegpu/video/VideoPacketizer.java \
-  auth/src/main/java/mobilegpu/auth/*.java \
   android/src/main/java/org/minecraftmobilegpu/android/auth/*.java \
   integration/LoopbackPeer.java
 inc="$PWD/deps/viewer/sysroot/usr/include"
@@ -40,7 +39,7 @@ cleanup(){
 }
 trap cleanup EXIT
 trap "exit 1" HUP INT TERM
-for scenario in good malformed disconnect login-success login-gated login-cancel; do
+for scenario in good malformed disconnect login-success login-failed login-cancel; do
   mkfifo "$tmp/host-to-phone" "$tmp/phone-to-host"
   peerLog="$PWD/logs/integration/$scenario-java.log"
   hostLog="$PWD/logs/integration/$scenario-cpp.log"

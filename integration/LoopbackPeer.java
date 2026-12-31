@@ -1,8 +1,5 @@
 import org.minecraftmobilegpu.android.RemoteSession;
-import org.minecraftmobilegpu.android.auth.LauncherAuthController;
 import org.minecraftmobilegpu.android.auth.LauncherSession;
-import mobilegpu.auth.DeviceFlow;
-import java.util.concurrent.*;
 import org.minecraftmobilegpu.protocol.Wire;
 import java.io.*;
 import org.minecraftmobilegpu.video.FrameQueue;
@@ -55,45 +52,22 @@ public final class LoopbackPeer {
             System.out.println("Java VideoPacketizer: "+frame.length+" encoded bytes, "+chunks[0]+" chunks");
         }
     }
-    /** Fake provider and account chain: no network, account or credentials. */
+    /** Fake account chain: no network, account or credentials. */
     static void login(String mode,InputStream input,OutputStream output)throws Exception{
         PipeRecords records=new PipeRecords(input,output);
-        ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
-        final int[] saved={0},opened={0};
-        LauncherSession session=new LauncherSession(1,bytes->{
+        final int[] calls={0};
+        LauncherSession session=new LauncherSession(bytes->{
             try{records.out.writeShort(bytes.length);records.out.write(bytes);records.out.flush();}
             catch(IOException e){throw new UncheckedIOException(e);}
+        },(code,done)->{
+            calls[0]++;check(code.equals("M.C5!fake*$"),"decoded code");
+            done.done("login-success".equals(mode));
         });
-        LauncherAuthController controller=new LauncherAuthController(!"login-gated".equals(mode),
-            (task,delay)->worker.schedule(task,delay,TimeUnit.MILLISECONDS),
-            ()->{
-                opened[0]++;
-                DeviceFlow flow=new DeviceFlow(()->System.nanoTime()/1000000L,(uri,form)->{
-                    Map<String,Object> m=new HashMap<>();
-                    if(uri.getPath().endsWith("devicecode")){
-                        m.put("device_code","fake-device-code");m.put("user_code","FAKE-123");
-                        m.put("verification_uri","https://www.microsoft.com/link");
-                        m.put("expires_in",60);m.put("interval",1);
-                    }else{m.put("access_token","fake-access");m.put("refresh_token","fake-refresh");}
-                    return m;
-                },"00000000-0000-0000-0000-000000000000","fake.scope",true);
-                return LauncherAuthController.deviceFlowAttempt(flow,()->{});
-            },
-            (tokens,current)->new LauncherAuthController.Candidate(){
-                public boolean commitVerifiedAccount(){saved[0]++;return true;}
-                public void close(){}
-            },session);
-        session.bind(controller);
         try{
             byte[] record;
-            while((record=records.read())!=null){
-                boolean first=!session.active();
-                session.receive(record,record.length);
-                if(first&&"login-success".equals(mode))check(controller.armLocally(1),"local consent");
-            }
-        }finally{session.close();controller.close();worker.shutdownNow();}
-        int expected="login-success".equals(mode)?1:0;
-        check(opened[0]==expected&&saved[0]==expected,"provider/save count "+opened[0]+"/"+saved[0]);
+            while((record=records.read())!=null)session.receive(record,record.length);
+        }finally{session.close();}
+        check(calls[0]==("login-cancel".equals(mode)?0:1),"account calls "+calls[0]);
         System.out.println("PASS Java LauncherSession "+mode);
     }
     public static void main(String[] args)throws Exception{

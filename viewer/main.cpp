@@ -34,8 +34,9 @@ int login(const UsbPath& selected){
     worker.start();
     bool quit=false;
     std::string notice;
+    const std::string state=randomState(),url=authorizeUrl(state);
     while(!quit){
-        auto view=worker.controller().view(AuthController::Clock::now());
+        const auto view=worker.controller().view();
         SDL_Event event{};
         if(SDL_WaitEventTimeout(&event,100)){
             do{
@@ -43,19 +44,26 @@ int login(const UsbPath& selected){
                     case AuthUiAction::Close:quit=true;break;
                     case AuthUiAction::Cancel:worker.cancel();break;
                     case AuthUiAction::OpenBrowser:
-                        if(!worker.controller().openBrowser(AuthController::Clock::now(),
-                                [](const std::string& url){return SDL_OpenURL(url.c_str());}))notice="Could not open the browser.";
+                        if(!SDL_OpenURL(url.c_str()))notice="Could not open the browser. Press C.";
                         break;
-                    case AuthUiAction::CopyCode:
-                        if(view.challenge)notice=SDL_SetClipboardText(view.challenge->user_code.c_str())?"Code copied.":"Copy failed.";
+                    case AuthUiAction::CopyUrl:
+                        notice=SDL_SetClipboardText(url.c_str())?"Sign-in URL copied.":"Copy failed.";
                         break;
+                    case AuthUiAction::Paste:{
+                        char* clip=SDL_GetClipboardText();
+                        const auto code=parseRedirect(clip?clip:"",state);
+                        SDL_free(clip);
+                        if(!code)notice="Clipboard is not the address of this sign-in.";
+                        else if(worker.submit(*code)){notice.clear();SDL_SetClipboardText("");}
+                        break;
+                    }
                     case AuthUiAction::None:break;
                 }
             }while(!quit&&SDL_PollEvent(&event));
         }
-        window.present(worker.controller().view(AuthController::Clock::now()),notice);
+        window.present(worker.controller().view(),notice);
     }
-    const auto view=worker.controller().view(AuthController::Clock::now());
+    const auto view=worker.controller().view();
     if(view.result)worker.stop();else worker.cancel();
     const auto error=worker.error();
     if(!error.empty())std::cerr<<"Authorization session: "<<error<<"\n";

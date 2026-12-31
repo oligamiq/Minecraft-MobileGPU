@@ -12,7 +12,7 @@ public final class Wire {
     public static final int MAX_RECORD=16384, HEADER_SIZE=16, MAX_PAYLOAD=MAX_RECORD-HEADER_SIZE, MAX_FRAME=8*1024*1024;
     public static final int HELLO=1, HELLO_ACK=2, KEY=3, REL_MOUSE=4, ABS_MOUSE=5, BUTTON=6,
         SCROLL=7, TEXT=8, RELEASE_ALL=9, PING=10, PONG=11, CAPTURE_MODE=12, VIDEO_CONFIG=32, VIDEO_CHUNK=33,
-        AUTH_REQUEST=0x30, AUTH_CHALLENGE=0x31, AUTH_STATE=0x32, AUTH_RESULT=0x33, AUTH_CANCEL=0x34;
+        AUTH_REQUEST=0x30, AUTH_CHALLENGE=0x31, AUTH_STATE=0x32, AUTH_RESULT=0x33, AUTH_CANCEL=0x34, AUTH_CODE=0x35;
     private static final int MAGIC=0x4d435047;
 
     public static final class Record {
@@ -27,7 +27,7 @@ public final class Wire {
     private static int u8(byte x){return x & 255;}
     private static int u16(ByteBuffer p){return p.getShort() & 65535;}
     private static long u32(ByteBuffer p){return p.getInt() & 0xffffffffL;}
-    private static boolean known(int t){return (t>=HELLO && t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK||(t>=AUTH_REQUEST&&t<=AUTH_CANCEL);}
+    private static boolean known(int t){return (t>=HELLO && t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK||(t>=AUTH_REQUEST&&t<=AUTH_CODE);}
     public static byte[] encode(int type,long seq,byte[] payload) {
         require(seq>=0 && seq<=0xffffffffL,"sequence range");
         validate(type,payload);
@@ -112,6 +112,10 @@ public final class Wire {
             case AUTH_CHALLENGE:decodeAuthChallenge(payload);break;
             case AUTH_STATE:require(n==1&&u8(p.get())<=2,"auth state");break;
             case AUTH_RESULT:require(n==1&&u8(p.get())<=4,"auth result");break;
+            case AUTH_CODE:
+                require(n>=1&&n<=2048,"auth code length");
+                for(byte c:payload)require(c>=0x21&&c<=0x7e&&c!='&'&&c!='#',"auth code character");
+                break;
             case CAPTURE_MODE:require(n==1&&u8(p.get())<=1,"capture mode");break;
             case VIDEO_CONFIG:
                 require(n>=8,"config length");

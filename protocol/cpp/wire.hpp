@@ -15,7 +15,7 @@ constexpr std::size_t MAX_RECORD=16384, HEADER_SIZE=16, MAX_PAYLOAD=MAX_RECORD-H
 enum Type : uint8_t {
     HELLO=1, HELLO_ACK=2, KEY=3, REL_MOUSE=4, ABS_MOUSE=5, BUTTON=6, SCROLL=7, TEXT=8,
     RELEASE_ALL=9, PING=10, PONG=11, CAPTURE_MODE=12, VIDEO_CONFIG=32, VIDEO_CHUNK=33,
-    AUTH_REQUEST=0x30, AUTH_CHALLENGE=0x31, AUTH_STATE=0x32, AUTH_RESULT=0x33, AUTH_CANCEL=0x34
+    AUTH_REQUEST=0x30, AUTH_CHALLENGE=0x31, AUTH_STATE=0x32, AUTH_RESULT=0x33, AUTH_CANCEL=0x34, AUTH_CODE=0x35
 };
 struct Record {Type type; uint32_t seq; std::vector<uint8_t> payload;};
 inline void require(bool valid,const char* reason){if(!valid)throw std::invalid_argument(reason);}
@@ -25,7 +25,7 @@ inline uint64_t u64(const uint8_t* p){return (uint64_t(u32(p))<<32)|u32(p+4);}
 inline void put32(std::vector<uint8_t>& result,uint32_t x){
     for(int shift=24;shift>=0;shift-=8)result.push_back(uint8_t(x>>shift));
 }
-inline bool known(Type t){return (t>=HELLO&&t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK||(t>=AUTH_REQUEST&&t<=AUTH_CANCEL);}
+inline bool known(Type t){return (t>=HELLO&&t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK||(t>=AUTH_REQUEST&&t<=AUTH_CODE);}
 inline void validateText(const std::vector<uint8_t>& p){
     for(std::size_t i=0;i<p.size();){
         uint32_t c=p[i++],minimum=0;int remaining=0;
@@ -102,6 +102,10 @@ inline void validate(Type type,const std::vector<uint8_t>& p){
         case AUTH_CHALLENGE:static_cast<void>(decodeAuthChallenge(p));break;
         case AUTH_STATE:require(n==1&&b[0]<=2,"auth state");break;
         case AUTH_RESULT:require(n==1&&b[0]<=4,"auth result");break;
+        case AUTH_CODE:
+            require(n>=1&&n<=2048,"auth code length");
+            for(auto c:p)require(c>=0x21&&c<=0x7e&&c!='&'&&c!='#',"auth code character");
+            break;
         case CAPTURE_MODE:require(n==1&&b[0]<=1,"capture mode");break;
         case VIDEO_CONFIG:
             require(n>=8&&(b[0]==1||b[0]==2)&&b[1]==0,"codec/config");

@@ -8,7 +8,7 @@ namespace mcpg::viewer {
 inline void checkAuthSdl(bool ok,const char* operation){
     if(!ok)throw std::runtime_error(std::string(operation)+": "+SDL_GetError());
 }
-enum class AuthUiAction {None,Cancel,OpenBrowser,CopyCode,Close};
+enum class AuthUiAction {None,Cancel,OpenBrowser,CopyUrl,Paste,Close};
 class AuthWindow {
     SDL_Window* window_=nullptr;
     SDL_Renderer* renderer_=nullptr;
@@ -33,9 +33,10 @@ public:
         if(event.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID==id())return AuthUiAction::Close;
         if(event.type!=SDL_EVENT_KEY_DOWN||event.key.windowID!=id()||event.key.repeat)return AuthUiAction::None;
         if(event.key.key==SDLK_ESCAPE)return view.result ? AuthUiAction::Close:AuthUiAction::Cancel;
-        if(!view.challenge)return AuthUiAction::None;
+        if(view.result||view.disconnected||view.state!=AuthState::AwaitingBrowser)return AuthUiAction::None;
         if(event.key.key==SDLK_O||event.key.key==SDLK_RETURN)return AuthUiAction::OpenBrowser;
-        if(event.key.key==SDLK_C)return AuthUiAction::CopyCode;
+        if(event.key.key==SDLK_C)return AuthUiAction::CopyUrl;
+        if(event.key.key==SDLK_V)return AuthUiAction::Paste;
         return AuthUiAction::None;
     }
     void present(const AuthSnapshot& view,const std::string& localNotice={}){
@@ -56,21 +57,17 @@ public:
         }else if(view.disconnected){
             text(16,72,"Connection closed. No authorization challenge retained.");
             text(16,110,"Close this window (Esc).");
-        }else if(view.challenge){
-            text(16,68,"1. Open the official Microsoft page:");text(16,82,view.challenge->verification_uri);
-            text(16,105,"2. Enter this code: "+view.challenge->user_code);
-            text(16,120,"Expires in "+std::to_string(view.secondsRemaining)+" seconds.");
-            text(16,146,"[ O / Enter ] Open default browser");
-            text(16,160,"[ C ] Copy code explicitly");
-            text(16,174,"[ Esc ] Cancel");
-        }else if(view.locallyExpired){
-            text(16,72,"Challenge time elapsed. Waiting for Android result.");
-            text(16,110,"[ Esc ] Cancel");
-        }else if(view.state==AuthState::VerifyingOwnership){
+        }else if(view.state==AuthState::AwaitingBrowser){
+            text(16,68,"1. [ O ] Open Microsoft sign-in ([ C ] copy URL)");
+            text(16,88,"2. Sign in. You will reach a blank page.");
+            text(16,108,"3. Copy its whole address, then press [ V ] here.");
+            text(16,128,"Do not share that address with anyone.");
+            text(16,160,"[ Esc ] Cancel");
+        }else if(view.state==AuthState::Verifying){
             text(16,72,"Android is verifying Minecraft account ownership.");
-            text(16,110,"[ Esc ] Cancel");
+            text(16,110,"[ Esc ] Close");
         }else{
-            text(16,72,"Waiting for local authorization on Android.");
+            text(16,72,"On the phone, choose Sign in with PC.");
             text(16,110,"[ Esc ] Cancel");
         }
         if(!localNotice.empty())text(16,195,localNotice);

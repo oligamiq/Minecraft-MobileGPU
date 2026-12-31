@@ -34,7 +34,6 @@ public:
         const auto record=mcpg::decode(transport_.readRecord(5000));
         incoming_.accept(record.seq);
         switch(record.type){
-            case mcpg::AUTH_CHALLENGE:callbacks_.challenge(record.payload);break;
             case mcpg::AUTH_STATE:callbacks_.state(record.payload[0]);break;
             case mcpg::AUTH_RESULT:callbacks_.result(record.payload[0]);break;
             case mcpg::PING:send(mcpg::PONG,record.payload);break;
@@ -51,6 +50,7 @@ public:
         std::lock_guard<std::mutex> lock(writer_);
         pendingPing_=timestamp;sendLocked(mcpg::PING,timestamp);
     }
+    void sendCode(const std::string& code)override{send(mcpg::AUTH_CODE,{code.begin(),code.end()});}
     void cancel()override{send(mcpg::AUTH_CANCEL,{});}
     void stop()noexcept override{transport_.close();}
 };
