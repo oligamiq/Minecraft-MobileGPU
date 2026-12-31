@@ -1,0 +1,112 @@
+# Minecraft-MobileGPU
+
+Androidスマホ上でMinecraft Java版を動かし、PCを画面・キーボード・マウスとして使う試作です。
+PCとスマホはUSB (AOA: Android Open Accessory) で直接つなぎます。ADBやscrcpyは使いません。
+
+> **開発中です。** 実機のUSB接続、実アカウントでのサインイン、ゲームの起動と操作は、まだ一度も確認していません。
+
+## 状況
+
+| 項目 | 状態 |
+|---|---|
+| 通信プロトコル (C++ / Java) | 端末なしの結合テストで確認 |
+| PCのブラウザでのMicrosoftサインイン | 実装済み。偽のアカウント処理で確認 |
+| 映像のエンコード・デコード、入力の受け渡し | 実装済み。合成データで確認 |
+| Android APK (arm64, デバッグ署名) | ビルド成功。インストールは未実施 |
+| Windows用viewer | クロスビルド成功。Windowsでの実行は未確認 |
+| 実機での動作、FPS、遅延 | 未確認 |
+
+## 構成
+
+| ディレクトリ | 内容 |
+|---|---|
+| `protocol/` | MCPG v1のレコード形式 |
+| `pc/` | libusbによるAOA接続 |
+| `viewer/` | PCのアプリ (SDL3 + FFmpeg) |
+| `android/` | Android側のコードと、Amethystに当てるpatch |
+| `video/` | Androidの映像エンコード |
+| `integration/` | C++とJavaをつなぐ結合テスト |
+| `windows/` | Windows向けビルド |
+| `auth/` | ログ出力の削除patchとビルド用スクリプト。デバイスコード方式のコードは不使用 |
+
+仕様は [docs/superpowers/specs/2026-12-31-aoa-remote-java.md](docs/superpowers/specs/2026-12-31-aoa-remote-java.md) が現行です。
+`docs/design.md` と `scripts/` は、以前の方式 (MobileGL / scrcpy) のもので、今は使いません。
+
+## ビルド
+
+### PC (Linux)
+
+必要なもの: CMake, C++17コンパイラ, libusb-1.0, SDL3, FFmpegの開発ファイル。
+
+```sh
+cmake -S pc -B build-pc && cmake --build build-pc
+cmake -S viewer -B build-viewer && cmake --build build-viewer --target mobilegpu-viewer
+```
+
+開発ファイルをシステムに入れず `deps/` に展開する場合は、[pc/README.md](pc/README.md) と
+[viewer/README.md](viewer/README.md) を参照してください。
+
+### PC (Windows)
+
+[windows/README.md](windows/README.md) を参照してください。
+
+### Android
+
+[Amethyst-Android](https://github.com/AngelAuraMC/Amethyst-Android) の固定コミット
+`b0c24f8b7646aeda6dba23bdbb1c71d778ef904f` を `Amethyst-Android/` に置き、patchとソースを適用します。
+適用スクリプトは、未変更のcheckoutに一度だけ実行します。
+
+```sh
+git clone https://github.com/AngelAuraMC/Amethyst-Android.git
+git -C Amethyst-Android checkout b0c24f8b7646aeda6dba23bdbb1c71d778ef904f
+git -C Amethyst-Android submodule update --init --recursive
+./auth/build-preflight/apply-overlay.sh
+./auth/build-preflight/build-apk.sh
+```
+
+`build-apk.sh` は開発機の配置を前提にしています (`android-sdk/`, `tools/` のGradle 9.6.1とJDK 8,
+JDK 21, NDK 27.3, 作業ディレクトリ `MCPG_ANDROID_BUILD_ROOT`)。準備の内容は
+[auth/build-preflight/README.md](auth/build-preflight/README.md) にあります。
+
+## 使い方 (実機では未確認)
+
+Linuxでのコマンドです。まずスマホをUSBでつなぎ、USB上の位置 (`BUS-PORT`) を調べます。
+
+```sh
+build-pc/mobilegpu-pc --list
+```
+
+### サインイン
+
+1. PC: `build-viewer/mobilegpu-viewer --login BUS-PORT`
+2. スマホ: Microsoftアカウントの追加を選び、**Connect to PC** を押す (USBを許可した後は、もう一度押す)
+3. PC: `O` を押してブラウザでサインインする
+4. PC: 最後に表示される白紙ページのURL全体をコピーし、viewerで `V` を押す
+
+URLには一時的な認可コードが入っているので、他の人に見せないでください。
+コードの引き換えと所有確認はスマホで行い、トークンはPCに送りません。
+
+### ゲーム
+
+1. スマホでゲームを起動し、**Remote PC** を選ぶ
+2. スマホの画面でUSB接続を開始する
+3. PC: `build-viewer/mobilegpu-viewer --connect BUS-PORT`
+
+## テスト
+
+リポジトリのルートで実行します。`deps/` の開発ファイルと、ffmpegコマンドを使います。
+
+```sh
+sh protocol/tests/run.sh
+sh viewer/tests/run.sh
+sh integration/run.sh
+bash android/run-tests.sh   # Amethyst-Android/ がpatch適用前のときだけ通る
+```
+
+## 制限と注意
+
+- サインインには公式MinecraftランチャーのクライアントID (`00000000402b5328`) を使います。将来使えなくなる可能性があります。
+- APKにJava 8の実行環境は含まれません。
+- APKはデバッグ署名です。正式版のAmethystには上書きできない可能性があります。データを残したい場合は、アンインストールしないでください。
+- USBのアクセス権 (Linux) や、WinUSBドライバ (Windows) の設定が必要になることがあります。このプロジェクトは自動で変更しません。
+- AmethystはLGPL-3.0です。このリポジトリ自体のライセンスは未設定です。
