@@ -39,6 +39,7 @@ public final class SurfaceEncoder implements AutoCloseable {
     private Config pendingConfig,currentConfig;
     private final Thread reader;
     private volatile Exception failure;
+    private volatile boolean producedFrame;
     private int frameId;
     private boolean closed;
 
@@ -71,6 +72,8 @@ public final class SurfaceEncoder implements AutoCloseable {
     }
     public String codecName(){return codec.getName();}
     public Surface inputSurface(){return surface;}
+    /** True only after the codec drains a real non-config frame from the renderer. */
+    public boolean hasProducedFrame(){return producedFrame;}
     /** Replay codec configuration and require a new random-access frame for a new viewing epoch. */
     public void beginOutputSession(){
         synchronized(outputLock){queue.reset();pendingConfig=currentConfig;requestSync.set(true);}
@@ -136,7 +139,7 @@ public final class SurfaceEncoder implements AutoCloseable {
                         if(currentConfig==null)throw new IOException("video before codec config");
                         boolean key=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
                         FrameQueue.Offer result;
-                        synchronized(outputLock){result=queue.offer(new FrameQueue.Frame(frameId++,info.presentationTimeUs,key,bytes));}
+                        synchronized(outputLock){result=queue.offer(new FrameQueue.Frame(frameId++,info.presentationTimeUs,key,bytes));producedFrame=true;}
                         if(result==FrameQueue.Offer.REQUEST_KEY){
                             Bundle params=new Bundle();params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0);codec.setParameters(params);
                         }
