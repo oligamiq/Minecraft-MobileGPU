@@ -32,6 +32,16 @@ PCとスマホはUSB (AOA: Android Open Accessory) で直接つなぎます。AD
 仕様は [docs/superpowers/specs/2026-12-31-aoa-remote-java.md](docs/superpowers/specs/2026-12-31-aoa-remote-java.md) が現行です。
 `docs/design.md` と `scripts/` は、以前の方式 (MobileGL / scrcpy) のもので、今は使いません。
 
+## リリースから始める
+
+ソースからビルドせずに試す場合は、[GitHub Releases](https://github.com/oligamiq/Minecraft-MobileGPU/releases) から最新のプレリリースをダウンロードしてください。
+
+1. **Android**: `minecraft-mobilegpu-android-arm64-debug.apk` をスマホにインストールします (arm64-v8a / デバッグ署名)。
+2. **PC (Windows)**: `minecraft-mobilegpu-windows-x64.zip` を任意のフォルダに展開します (`mobilegpu-viewer.exe`, `mobilegpu-pc.exe` と必要な DLL が一式入っています)。
+3. **PC (Linux)**: `minecraft-mobilegpu-linux-x64.tar.gz` を展開します (システムに SDL3, FFmpeg 8, libusb-1.0 の共有ライブラリが必要です。合わない場合は下の「ビルド」を参照してください)。
+
+展開後、下記の「使い方」の手順で USB 接続とサインインを行います。
+
 ## ビルド
 
 ### PC (Linux)
@@ -70,15 +80,19 @@ JDK 21, NDK 27.3, 作業ディレクトリ `MCPG_ANDROID_BUILD_ROOT`)。準備�
 
 ## 使い方 (実機では未確認)
 
-Linuxでのコマンドです。まずスマホをUSBでつなぎ、USB上の位置 (`BUS-PORT`) を調べます。
+まずスマホを USB でつなぎ、USB 上の位置 (`BUS-PORT`) を調べます。
+(リリース版を展開したディレクトリで実行します。ソースからビルドした場合は `build-pc/`・`build-viewer/` 配下になります。Windows では `.exe` を付けて実行してください。)
 
 ```sh
-build-pc/mobilegpu-pc --list
+# Linux
+./mobilegpu-pc --list
+# Windows (PowerShell / cmd)
+.\mobilegpu-pc.exe --list
 ```
 
 ### サインイン
 
-1. PC: `build-viewer/mobilegpu-viewer --login BUS-PORT`
+1. PC: `./mobilegpu-viewer --login BUS-PORT` (Windows は `.\mobilegpu-viewer.exe --login BUS-PORT`)
 2. スマホ: Microsoftアカウントの追加を選び、**Connect to PC** を押す (USBを許可した後は、もう一度押す)
 3. PC: `O` を押してブラウザでサインインする
 4. PC: 最後に表示される白紙ページのURL全体をコピーし、viewerで `V` を押す
@@ -90,7 +104,7 @@ URLには一時的な認可コードが入っているので、他の人に見�
 
 1. スマホでゲームを起動し、**Remote PC** を選ぶ
 2. スマホの画面でUSB接続を開始する
-3. PC: `build-viewer/mobilegpu-viewer --connect BUS-PORT`
+3. PC: `./mobilegpu-viewer --connect BUS-PORT` (Windows は `.\mobilegpu-viewer.exe --connect BUS-PORT`)
 
 ## テスト
 
