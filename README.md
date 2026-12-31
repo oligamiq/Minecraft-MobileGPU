@@ -84,14 +84,20 @@ JDK 21, NDK 27.3, 作業ディレクトリ `MCPG_ANDROID_BUILD_ROOT`)。準備�
 
 1. スマホ: Microsoftアカウントの追加を選び、**Start Wi-Fi Direct** を押します (権限ダイアログが出たら許可してもう一度押します)。
 2. スマホ画面に **SSID** (`DIRECT-...`) と **Password**、接続先 (`192.168.49.1:40613`) が表示されます。
-3. PC: 自動で Wi-Fi 接続してサインイン画面を開く場合:
-   ```sh
-   # Linux
-   ./mobilegpu-viewer --login --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
-   # Windows (PowerShell)
-   .\mobilegpu-viewer.exe --login --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
-   ```
-   (すでに PC をその Wi-Fi Direct SSID に手動で接続済みの場合は、`--wifi-ssid` / `--wifi-pass` を省略して `--login` だけで接続できます。別の IP/ポートを使う場合は `--host IP:PORT` を指定します。)
+3. PC:
+   - **Windows で通常の Wi-Fi (ネット接続) を維持したまま繋ぐ場合 (WinRT Wi-Fi Direct + ルート自動修正)**:
+     ```powershell
+     .\mobilegpu-viewer.exe --login --wifi-p2p
+     ```
+     (初回はルートテーブル修正のため管理者権限の確認が出ます。同じ Wi-Fi LAN や USB テザリングを使う場合は `--host <スマホのIP>` でも接続できます。)
+   - **SSID / パスワードを指定して繋ぐ場合**:
+     ```sh
+     # Linux
+     ./mobilegpu-viewer --login --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
+     # Windows (PowerShell)
+     .\mobilegpu-viewer.exe --login --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
+     ```
+     (`--login` 時は、まず現在のネットで `O` → 認証 → `V` を押したタイミングで Wi-Fi Direct に切り替わります。手動で接続済みの場合は `--login` のみで接続できます。)
 4. PC: `O` を押してブラウザでサインインする
 5. PC: 最後に表示される白紙ページのURL全体をコピーし、viewerで `V` を押す
 

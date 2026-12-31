@@ -112,6 +112,7 @@ public final class WifiDirectGroup implements AutoCloseable {
             if (closed) return;
             if (group != null && group.getNetworkName() != null && !group.getNetworkName().isEmpty()
                     && group.getPassphrase() != null && !group.getPassphrase().isEmpty()) {
+                try { manager.discoverPeers(channel, null); } catch (RuntimeException ignored) {}
                 listener.onReady(group.getNetworkName(), group.getPassphrase(), "192.168.49.1");
                 return;
             }
@@ -148,6 +149,7 @@ public final class WifiDirectGroup implements AutoCloseable {
         manager = null;
         channel = null;
         if (m != null && c != null) {
+            try { m.stopPeerDiscovery(c, null); } catch (RuntimeException ignored) {}
             try { m.removeGroup(c, null); } catch (RuntimeException ignored) {}
             if (Build.VERSION.SDK_INT >= 27) {
                 try { c.close(); } catch (RuntimeException ignored) {}

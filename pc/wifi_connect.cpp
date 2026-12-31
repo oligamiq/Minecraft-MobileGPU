@@ -163,4 +163,79 @@ void connectWifi(const std::string& ssid, const std::string& passphrase) {
 #endif
 }
 
+std::string connectWifiDirectP2p(const std::string& deviceNameFilter) {
+#ifdef _WIN32
+    char tempDir[MAX_PATH]{};
+    const DWORD n = GetTempPathA(MAX_PATH, tempDir);
+    if (n == 0 || n >= MAX_PATH) throw TransportError("cannot locate temp directory");
+    const std::string psPath = std::string(tempDir) + "mcpg-wifidirect-p2p.ps1";
+    {
+        std::ofstream f(psPath, std::ios::binary | std::ios::trunc);
+        if (!f) throw TransportError("cannot write Wi-Fi Direct helper script");
+        f << "param([string]$FilterName = '')\n"
+             "$ErrorActionPreference = 'Stop'\n"
+             "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n"
+             "$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]\n"
+             "function Await($WinRtTask, $ResultType) {\n"
+             "    $netTask = $asTaskGeneric.MakeGenericMethod($ResultType).Invoke($null, @($WinRtTask))\n"
+             "    $netTask.Wait(-1) | Out-Null\n"
+             "    return $netTask.Result\n"
+             "}\n"
+             "[Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType=WindowsRuntime] | Out-Null\n"
+             "[Windows.Devices.WiFiDirect.WiFiDirectDevice, Windows.Devices.WiFiDirect, ContentType=WindowsRuntime] | Out-Null\n"
+             "[Windows.Devices.WiFiDirect.WiFiDirectConnectionParameters, Windows.Devices.WiFiDirect, ContentType=WindowsRuntime] | Out-Null\n"
+             "[Windows.Devices.WiFiDirect.WiFiDirectDeviceSelectorType, Windows.Devices.WiFiDirect, ContentType=WindowsRuntime] | Out-Null\n"
+             "$selector = [Windows.Devices.WiFiDirect.WiFiDirectDevice]::GetDeviceSelector([Windows.Devices.WiFiDirect.WiFiDirectDeviceSelectorType]::AssociationEndpoint)\n"
+             "$devices = Await ([Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($selector)) ([Windows.Devices.Enumeration.DeviceInformationCollection])\n"
+             "if ($devices.Count -eq 0) { throw 'No Wi-Fi Direct devices found' }\n"
+             "$target = $null\n"
+             "foreach ($d in $devices) {\n"
+             "    if ([string]::IsNullOrEmpty($FilterName) -or $d.Name -like \"*$FilterName*\") { $target = $d; break }\n"
+             "}\n"
+             "if ($null -eq $target) { throw \"Wi-Fi Direct device not found: $FilterName\" }\n"
+             "$params = New-Object Windows.Devices.WiFiDirect.WiFiDirectConnectionParameters\n"
+             "$params.GroupOwnerIntent = 0\n"
+             "$wfd = Await ([Windows.Devices.WiFiDirect.WiFiDirectDevice]::FromIdAsync($target.Id, $params)) ([Windows.Devices.WiFiDirect.WiFiDirectDevice])\n"
+             "if ($null -eq $wfd) { throw 'WiFiDirectDevice.FromIdAsync returned null' }\n"
+             "$routeCmd = \"Get-NetAdapter | Where-Object { `$_.InterfaceDescription -match 'Direct' } | ForEach-Object { Remove-NetRoute -InterfaceIndex `$_.ifIndex -DestinationPrefix '0.0.0.0/0' -Confirm:`$false -ErrorAction SilentlyContinue; Set-NetIPInterface -InterfaceIndex `$_.ifIndex -InterfaceMetric 9999 -ErrorAction SilentlyContinue }\"\n"
+             "$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)\n"
+             "if ($isAdmin) {\n"
+             "    Invoke-Expression $routeCmd\n"
+             "} else {\n"
+             "    Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command',$routeCmd -Verb RunAs -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue\n"
+             "}\n"
+             "$pairs = $wfd.GetConnectionEndpointPairs()\n"
+             "if ($pairs.Count -eq 0) { throw 'No Wi-Fi Direct endpoint pairs available' }\n"
+             "$remoteIp = $pairs[0].RemoteHostName.CanonicalName\n"
+             "Write-Output \"MCPG_PEER_IP=$remoteIp\"\n";
+    }
+    std::string cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + psPath + "\"";
+    if (!deviceNameFilter.empty()) {
+        cmd += " -FilterName \"" + deviceNameFilter + "\"";
+    }
+    cmd += " 2>&1";
+    FILE* p = _popen(cmd.c_str(), "r");
+    std::string out;
+    if (p) {
+        char buf[512];
+        while (std::fgets(buf, sizeof(buf), p)) out += buf;
+        int rc = _pclose(p);
+        std::remove(psPath.c_str());
+        const std::string tag = "MCPG_PEER_IP=";
+        const auto pos = out.find(tag);
+        if (rc == 0 && pos != std::string::npos) {
+            auto end = out.find_first_of("\r\n", pos + tag.size());
+            std::string ip = out.substr(pos + tag.size(), end == std::string::npos ? std::string::npos : end - (pos + tag.size()));
+            if (!ip.empty()) return ip;
+        }
+        throw TransportError("WinRT Wi-Fi Direct failed: " + (out.empty() ? "unknown error" : out));
+    }
+    std::remove(psPath.c_str());
+    throw TransportError("failed to launch powershell for WinRT Wi-Fi Direct");
+#else
+    (void)deviceNameFilter;
+    throw TransportError("--wifi-p2p (WinRT Wi-Fi Direct) is Windows-only; use --wifi-ssid / --wifi-pass or --host on Linux");
+#endif
+}
+
 } // namespace mobilegpu::pc

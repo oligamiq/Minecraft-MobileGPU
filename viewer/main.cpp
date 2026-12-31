@@ -104,11 +104,12 @@ int login(const HostPort& selected,const std::string& wifiSsid,const std::string
 }
 void help(){
     std::cout<<"MobileGPU Android Java Minecraft PC viewer (Wi-Fi Direct)\n"
-               "Usage: mobilegpu-viewer --connect [--host IP[:PORT]] [--wifi-ssid SSID --wifi-pass PASS]\n"
-               "       mobilegpu-viewer --login   [--host IP[:PORT]] [--wifi-ssid SSID --wifi-pass PASS]\n"
+               "Usage: mobilegpu-viewer --connect [--host IP[:PORT]] [--wifi-p2p [NAME]] [--wifi-ssid SSID --wifi-pass PASS]\n"
+               "       mobilegpu-viewer --login   [--host IP[:PORT]] [--wifi-p2p [NAME]] [--wifi-ssid SSID --wifi-pass PASS]\n"
                "       mobilegpu-viewer --help\n"
                "Default host is 192.168.49.1:40613 (Android Wi-Fi Direct Group Owner).\n"
-               "If --wifi-ssid and --wifi-pass are given, connects OS Wi-Fi before opening TCP.\n"
+               "--wifi-p2p uses Windows WinRT Wi-Fi Direct + route fix (preserves normal Wi-Fi).\n"
+               "--wifi-ssid / --wifi-pass connects OS Wi-Fi (for --login, after pasting code).\n"
                "Close viewer to release input and disconnect.\n";
 }
 bool relevant(const SDL_Event& e,SDL_WindowID id){
@@ -169,13 +170,18 @@ int main(int argc,char** argv){
     if(argc==1||(argc==2&&std::string(argv[1])=="--help")){help();return 0;}
     std::string mode;
     std::string hostSpec="192.168.49.1:40613";
-    std::string ssid,pass;
+    std::string ssid,pass,p2pName;
+    bool useP2p=false;
     for(int i=1;i<argc;++i){
         std::string a=argv[i];
         if((a=="--connect"||a=="--login")&&mode.empty()){mode=a;}
         else if(a=="--host"&&i+1<argc){hostSpec=argv[++i];}
         else if(a=="--wifi-ssid"&&i+1<argc){ssid=argv[++i];}
         else if(a=="--wifi-pass"&&i+1<argc){pass=argv[++i];}
+        else if(a=="--wifi-p2p"){
+            useP2p=true;
+            if(i+1<argc&&argv[i+1][0]!='-')p2pName=argv[++i];
+        }
         else{std::cerr<<"Invalid arguments (see --help)\n";return 2;}
     }
     if(mode.empty()||(!ssid.empty()&&pass.empty())||(ssid.empty()&&!pass.empty())){
@@ -185,8 +191,9 @@ int main(int argc,char** argv){
     try{path=mobilegpu::pc::parseHostPort(hostSpec);}
     catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 2;}
     try{
+        if(useP2p)path.host=mobilegpu::pc::connectWifiDirectP2p(p2pName);
         if(mode=="--login")return login(path,ssid,pass);
-        if(!ssid.empty())mobilegpu::pc::connectWifi(ssid,pass);
+        if(!useP2p&&!ssid.empty())mobilegpu::pc::connectWifi(ssid,pass);
         return run(path);
     }
     catch(const std::exception& e){std::cerr<<"Viewer: "<<e.what()<<"\n";return 1;}
