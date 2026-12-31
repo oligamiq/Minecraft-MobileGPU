@@ -18,3 +18,9 @@
 ## Upstream sources
 https://github.com/MobileGL-Dev/MobileGL/tree/7a04609972a2886a55eab98e358f738dc37706ef
 userguide/topology.md, userguide/setup/linux.md, userguide/setup/android-plugin.md, userguide/building.md
+
+## USB and Wi-Fi transports (owner requested both)
+The Android MobileGL plugin always runs a TCP render server; the PC chooses one transport.
+- USB: set Listen endpoint in the Android Render Server tab to `tcp://127.0.0.1:40613`, On-screen window OFF; start server. With an authorized USB-debug connection, run `./scripts/connect-usb.sh` on the same PC that starts Minecraft. This runs `adb -d forward --no-rebind tcp:40613 tcp:40613`; it does not overwrite existing forwards or start the game. Then run `./scripts/run-with-mobilegpu.sh --usb -- <launcher> [args]`. The default PC endpoint is loopback, not a direct USB GPU driver. If using a custom PC port set MOBILEGPU_USB_PORT for connect-usb.sh and MOBILEGPU_ENDPOINT=tcp://127.0.0.1:<port> for the launch wrapper.
+- Wi-Fi: on a trusted local network, use the phone's private Wi-Fi IP as Listen endpoint (port40613), leave On-screen OFF, generate a token of at least 16 bytes. Do not expose the port to the Internet. In a PC shell read the token without echo (`read -rs MOBILEGL_IPC_TOKEN; export MOBILEGL_IPC_TOKEN`), then `./scripts/run-with-mobilegpu.sh --wifi <private-IPv4> -- <launcher> [args]`. Client validates private/local IPv4 and explicit token; optional port as IP:port. No saved token or systemwide GL configuration.
+- Verification: compare real stream throughput in both directions, round-trip latency, achieved FPS/frame-time p50/p95, and transmitted bytes for the same scene, resolution and render distance. Distinguish USB link speed from ADB effective throughput; Wi-Fi link speed from TCP effective throughput. Record physical device/host, USB mode, Wi-Fi bandwidth, and actual device GPU. No physical performance claim until measured.
