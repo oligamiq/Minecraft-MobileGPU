@@ -1,0 +1,7 @@
+# AOA remote Java client implementation plan
+**Goal**: Android-hosted Java game with PC-native control/display via AOA. **Spec**: docs/superpowers/specs/2026-12-31-aoa-remote-java.md.
+1. Protocol (Java/C++): actual RED/GREEN framing and input state, bounded USB records, video chunk geometry, cross-language vector. Compile Java8 target/C++17, no Python runtime.
+2. PC host: libusb explicit enumeration and AOA negotiation, active descriptor bulk endpoint selection/reconnect, bounded read/write and close, fake I/O tests then actual Linux libusb compile with private dependencies. No attached device negotiation in test.
+3. Android transport/input: UsbManager permission and exact full transfer read, session and disconnect integration, CallbackBridge native/SDL-specific input adapter + lifecycle ownership patch; unit tests with mock sink, Android SDK compilation where possible, no unauthorized device install. Separate rendering surface integration next.
+4. Auth: browser-based PC sign-in official device flow or authorized PKCE; isolated provider interface, fake clock/backend tests; no WebView or sensitive values logged/transferred, original source inspect and integration/ownership flow diagram. No account creation or login.
+5. Root integrate actual protocol and host/Android endpoints, video MediaCodec Surface and desktop SDL/FFmpeg decoder, then exact Amethyst build + APK, standalone protocol and transport interoperability checks. Full native builds one at time. Physical game/input/background/throughput/RTT/FPS only with real device, report actual state. 

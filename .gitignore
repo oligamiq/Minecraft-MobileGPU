@@ -11,3 +11,5 @@
 /tests/remote-pbuffer
 *.jks
 *.keystore
+
+/Amethyst-Android/
