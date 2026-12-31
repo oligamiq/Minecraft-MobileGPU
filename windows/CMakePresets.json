@@ -1,0 +1,39 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "windows-x64-base",
+      "hidden": true,
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_HOST_TRIPLET": "x64-windows",
+        "VCPKG_APPLOCAL_DEPS": "ON",
+        "MOBILEGPU_BUILD_LIBUSB": "ON"
+      }
+    },
+    {
+      "name": "windows-x64",
+      "inherits": "windows-x64-base",
+      "binaryDir": "${sourceDir}/../build-windows-x64",
+      "cacheVariables": { "MCPG_WINDOWS_VIEWER": "ON", "VCPKG_MANIFEST_FEATURES": "viewer" }
+    },
+    {
+      "name": "windows-x64-transport",
+      "inherits": "windows-x64-base",
+      "binaryDir": "${sourceDir}/../build-windows-x64-transport",
+      "cacheVariables": { "MCPG_WINDOWS_VIEWER": "OFF", "VCPKG_MANIFEST_FEATURES": "" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "windows-x64-release", "configurePreset": "windows-x64", "configuration": "Release", "jobs": 2 },
+    { "name": "windows-x64-transport-release", "configurePreset": "windows-x64-transport", "configuration": "Release", "jobs": 2 }
+  ],
+  "testPresets": [
+    { "name": "windows-x64-release", "configurePreset": "windows-x64", "configuration": "Release", "output": { "outputOnFailure": true } },
+    { "name": "windows-x64-transport-release", "configurePreset": "windows-x64-transport", "configuration": "Release", "output": { "outputOnFailure": true } }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "mobilegpu-windows",
+  "version-string": "0.1.0-dev",
+  "builtin-baseline": "66c0373dc7fca549e5803087b9487edfe3aca0a1",
+  "supports": "windows & x64",
+  "dependencies": [
+    { "name": "libusb", "default-features": false }
+  ],
+  "features": {
+    "viewer": {
+      "description": "SDL3 desktop viewer and FFmpeg decoding (LGPL shared, no GPL/nonfree features)",
+      "dependencies": [
+        { "name": "sdl3", "default-features": false },
+        { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "swscale"] }
+      ]
+    }
+  }
+}
