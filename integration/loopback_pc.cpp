@@ -1,4 +1,6 @@
 #include "session.hpp"
+#include "auth_link.hpp"
+#include <thread>
 #ifdef MCPG_INTEGRATION_DECODE
 #include "video.hpp"
 #endif
@@ -90,11 +92,46 @@ Bytes pair(uint32_t a,uint32_t b){Bytes result;put32(result,a);put32(result,b);r
 constexpr unsigned timeout=3000;
 const Bytes nonce{0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88},stamp{0,1,2,3,4,5,6,7};
 }
+void login(const std::string& mode,PipeBackend& backend){
+    using namespace mcpg::viewer;
+    AoaTransport transport(backend);
+    AuthWorker worker([&](ViewerAuthCallbacks cb){return std::make_unique<AoaAuthLink>(transport,selected,std::move(cb));});
+    worker.start();
+    auto view=[&]{return worker.controller().view(AuthController::Clock::now());};
+    auto until=[&](auto done){
+        const auto deadline=Clock::now()+std::chrono::seconds(8);
+        while(!done()){
+            CHECK(worker.error().empty()&&Clock::now()<deadline);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    };
+    if(mode=="login-success"){
+        until([&]{return view().challenge.has_value();});
+        CHECK(view().challenge->user_code=="FAKE-123");
+        int opened=0;
+        CHECK(worker.controller().openBrowser(AuthController::Clock::now(),[&](const std::string&){++opened;return true;})&&opened==1);
+        until([&]{return view().result.has_value();});
+        CHECK(view().result==AuthResult::Success);worker.stop();
+    }else if(mode=="login-gated"){
+        until([&]{return view().result.has_value();});
+        CHECK(view().result==AuthResult::Unavailable&&!view().challenge);worker.stop();
+    }else{
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        CHECK(worker.error().empty()&&!view().challenge&&!view().result);
+        worker.cancel();
+    }
+    CHECK(worker.error().empty());
+    std::cout<<"PASS C++ AoaAuthLink "<<mode<<"\n";
+}
 int main(int argc,char**argv){
     if(argc!=5){std::cerr<<"mode host-to-phone phone-to-host h264\n";return 2;}
     std::signal(SIGPIPE,SIG_IGN);
     try{
         const std::string mode=argv[1];
+        if(mode.rfind("login-",0)==0){
+            CHECK(mode=="login-success"||mode=="login-gated"||mode=="login-cancel");
+            PipeBackend pipes(argv[2],argv[3]);login(mode,pipes);return 0;
+        }
         CHECK(mode=="good"||mode=="malformed"||mode=="disconnect");
         const auto fixture=load(argv[4]);CHECK(fixture.size()>2);
         PipeBackend backend(argv[2],argv[3]);

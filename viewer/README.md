@@ -50,6 +50,14 @@ one complete access unit per encoded frame, no B-frames, parameter sets at
 configuration or keyframes. Physical throughput/RTT/FPS and background behavior
 remain to be measured.
 
+## Sign-in window
+
+`mobilegpu-viewer --login BUS-PORT[.PORT...]` opens a separate launcher-mode
+session (`auth_link.hpp`): it shows the public user code and official URI, and
+opens the browser or copies the code only on a local key press. The Android
+launcher side is not wired to the USB accessory yet, so this cannot complete
+against the current APK.
+
 ## Integrated desktop application
 
 Build the actual selected-device app and synthetic worker test:

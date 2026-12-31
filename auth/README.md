@@ -62,26 +62,13 @@ app-registration eligibility is still unverified. The core HTTPS implementation
 is tested with fake HTTPS connections and no network. Compile against the
 Android SDK jar to check platform API compatibility.
 
-## Proposed future wire extension (not activated)
+## Wire records
 
-Protocol v1 must continue rejecting 0x30 through 0x3f. After review, an extension
-could define 0x30 AUTH_CHALLENGE, Android -> PC only, as one bounded record:
-u16 BE code length (1..32), ASCII alphanumeric/hyphen code bytes, u16 BE URI
-length (1..128), exact allowlisted ASCII HTTPS URI bytes, u32 BE expiry seconds
-(1..3600, bounded authorization attempt). Require active, locally authorized session, exact payload size,
-no trailing bytes. The PC repeats the exact URI allowlist; no userinfo, port,
-query, fragment, alternate hosts or arbitrary redirects. Do not send device
-code, state, access/refresh token, account profile, credentials, or arbitrary
-JSON. Device code is never the human user code. On disconnect or expiration
-clear the challenge. If separately approved, 0x31 AUTH_CANCEL is an empty
-PC -> Android advisory stop, never a start request or a method of enabling auth.
-Any future status display must distinguish Microsoft-token receipt from a
-verified Minecraft account. No changes to protocol/ are made by this module. Proposed Java payload codec
-AuthChallengeCodec and corresponding C++ parser in pc/auth_challenge.hpp
-implement strict bounds and the same exact allowlist; they are not wired
-to protocol v1 and cannot dispatch or launch a browser. A future PC UI must
-open the system browser only on an explicit user action using a safe OS API,
-not a shell command, and discard the code at expiry/disconnect.
+0x30-0x34 are defined in the spec and implemented by `android/auth/LauncherSession`
+(phone) and `viewer/auth_link.hpp` (PC), covered by `integration/run.sh` with a
+fake provider. Not yet done: binding LauncherSession to the USB accessory in the
+Amethyst launcher, the local consent UI, and the AccountPipeline that runs the
+XBL/XSTS/Minecraft/ownership chain. The registration gate stays closed.
 
 ## Exact Amethyst integration review
 

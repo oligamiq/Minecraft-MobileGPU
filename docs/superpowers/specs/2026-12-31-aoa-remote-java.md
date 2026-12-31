@@ -13,7 +13,13 @@ AOA app-to-app bulk, PC host, phone UsbAccessory peripheral. Vendor/device mode 
 - 0x08 TEXT: 1..1024 bytes strict UTF-8; explicit text only, no control codes except newline/tab as allowed by game; keyboard key events remain independent.
 - 0x09 RELEASE_ALL: empty; 0x0A PING/0x0B PONG: 8-byte monotonic timestamp echo; 0x0C CAPTURE_MODE: one byte 0 absolute GUI/1 relative game.
 - 0x20 VIDEO_CONFIG: 8..16368 bytes, codec u8 1(H264) or 2(HEVC), u8 zero, u16 width, u16 height, u16 fps, remaining codec-specific config. Dimensions 1..4096, fps1..240. 0x21 VIDEO_CHUNK: 24..16368: u32 frameId, u32 total encoded length 1..8MiB, u32 offset within frame, u64 ptsUs nonnegative, u32 flags bit0 key bit1 end only, remaining encoded bytes (>=1). Validate offset+data<=total, end iff reaches total, bounded assembler, one in-flight frame. No arbitrary raw RGBA data.
-- 0x30-0x3f reserved for later login/control envelope, MUST REJECT until separately specified. Login design: Microsoft public-client device flow if permitted by app registration, user_code+official verification URI+expiry only, local user initiation, no code/token leakage or WebView, preserve Xbox/Minecraft ownership checks. No account-specific registration assumption.
+- 0x30-0x34 launcher-only sign-in records (below); 0x35-0x3f reserved and MUST be rejected. A game session rejects every 0x30-0x3f record.
+  - 0x30 AUTH_REQUEST PC->phone, empty; one per connection, cannot arm or enable sign-in by itself.
+  - 0x31 AUTH_CHALLENGE phone->PC: u16 code length (1..32) + ASCII alphanumeric/hyphen user code, u16 URI length (1..128) + exact allowlisted Microsoft HTTPS URI, u32 expiry seconds (1..3600). Never device_code or tokens.
+  - 0x32 AUTH_STATE phone->PC: 0 waiting for local consent, 1 awaiting browser, 2 verifying ownership.
+  - 0x33 AUTH_RESULT phone->PC, terminal: 0 success, 1 denied, 2 expired, 3 cancelled, 4 unavailable/error.
+  - 0x34 AUTH_CANCEL PC->phone, empty.
+- Launcher session: HELLO, HELLO_ACK, AUTH_REQUEST; afterwards only the records above and PING/PONG. It is a separate connection from the game session. Android needs local consent plus a verified app registration (currently not available, so the result is 4). Microsoft public-client device flow with no WebView; success means the account passed Xbox/Minecraft ownership checks and was saved on Android, not merely OAuth token receipt.
 - Input session admits HELLO then active only when explicitly local user accepted; dispatch host->phone only approved input records, enforce sequence and release all held keys/buttons on loss, malformed input, stop, focus loss. Input sent to Amethyst CallbackBridge/JNI or SDL path directly (not OS HID). Track game capture mode, not phone screen focus. No automatic Android permission grant, no security bypass from debug flags.
 
 ## Module boundaries

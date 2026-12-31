@@ -28,4 +28,6 @@ offsets, one frame in flight, stable metadata, and a maximum allocation of
 disconnect or new configuration. Keyframe bit must be consistent on all chunks
 of a frame. Decoder lifecycle and frame dropping policy are caller-owned.
 
-No login/control record is accepted in v1.
+Records 0x30-0x34 are launcher-only sign-in records (public challenge, state,
+result, cancel) as defined in the spec; game sessions reject them. 0x35-0x3f
+remain rejected.

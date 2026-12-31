@@ -11,6 +11,8 @@ javac --release 8 -Xlint:all,-options -Werror -d build-integration/classes \
   android/src/main/java/org/minecraftmobilegpu/android/RemoteSession.java \
   video/src/main/java/org/minecraftmobilegpu/video/FrameQueue.java \
   video/src/main/java/org/minecraftmobilegpu/video/VideoPacketizer.java \
+  auth/src/main/java/mobilegpu/auth/*.java \
+  android/src/main/java/org/minecraftmobilegpu/android/auth/*.java \
   integration/LoopbackPeer.java
 inc="$PWD/deps/viewer/sysroot/usr/include"
 arch=$(g++ -dumpmachine)
@@ -21,7 +23,7 @@ if [ -f "$inc/$arch/libavcodec/avcodec.h" ] && [ -f "$(g++ -print-file-name=liba
     -L"$lib" -l:libavcodec.so.62 -l:libavutil.so.60 -l:libswscale.so.9 -pthread -o build-integration/loopback_pc
   echo 'FFmpeg viewer decoder included in integration'
 else
-  g++ -std=c++17 -Wall -Wextra -Werror -Ipc -Iprotocol/cpp \
+  g++ -std=c++17 -Wall -Wextra -Werror -Ipc -Iprotocol/cpp -Iviewer \
     pc/aoa.cpp pc/session.cpp integration/loopback_pc.cpp -pthread -o build-integration/loopback_pc
   echo 'Viewer development SDK missing: exact byte assembly still tested; decoder skipped'
 fi
@@ -38,7 +40,7 @@ cleanup(){
 }
 trap cleanup EXIT
 trap "exit 1" HUP INT TERM
-for scenario in good malformed disconnect; do
+for scenario in good malformed disconnect login-success login-gated login-cancel; do
   mkfifo "$tmp/host-to-phone" "$tmp/phone-to-host"
   peerLog="$PWD/logs/integration/$scenario-java.log"
   hostLog="$PWD/logs/integration/$scenario-cpp.log"
@@ -56,4 +58,4 @@ for scenario in good malformed disconnect; do
   if [ "$hostStatus" -ne 0 ] || [ "$peerStatus" -ne 0 ]; then exit 1; fi
   rm "$tmp/host-to-phone" "$tmp/phone-to-host"
 done
-echo 'PASS all three real C++ Session / Java RemoteSession integration scenarios'
+echo 'PASS all game and launcher-login C++ / Java integration scenarios'

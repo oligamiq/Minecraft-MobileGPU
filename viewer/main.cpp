@@ -1,4 +1,6 @@
 #include "worker.hpp"
+#include "auth_link.hpp"
+#include "auth_window.hpp"
 #include <iostream>
 
 namespace {
@@ -23,9 +25,46 @@ struct SDLGuard {
     SDLGuard(){sdlcheck(SDL_Init(SDL_INIT_VIDEO),"SDL initialization");}
     ~SDLGuard(){SDL_Quit();}
 };
+int login(const UsbPath& selected){
+    SDLGuard sdl;
+    AuthWindow window;
+    auto backend=makeLibusbBackend();
+    AoaTransport transport(*backend);
+    AuthWorker worker([&](ViewerAuthCallbacks cb){return std::make_unique<AoaAuthLink>(transport,selected,std::move(cb));});
+    worker.start();
+    bool quit=false;
+    std::string notice;
+    while(!quit){
+        auto view=worker.controller().view(AuthController::Clock::now());
+        SDL_Event event{};
+        if(SDL_WaitEventTimeout(&event,100)){
+            do{
+                switch(window.action(event,view)){
+                    case AuthUiAction::Close:quit=true;break;
+                    case AuthUiAction::Cancel:worker.cancel();break;
+                    case AuthUiAction::OpenBrowser:
+                        if(!worker.controller().openBrowser(AuthController::Clock::now(),
+                                [](const std::string& url){return SDL_OpenURL(url.c_str());}))notice="Could not open the browser.";
+                        break;
+                    case AuthUiAction::CopyCode:
+                        if(view.challenge)notice=SDL_SetClipboardText(view.challenge->user_code.c_str())?"Code copied.":"Copy failed.";
+                        break;
+                    case AuthUiAction::None:break;
+                }
+            }while(!quit&&SDL_PollEvent(&event));
+        }
+        window.present(worker.controller().view(AuthController::Clock::now()),notice);
+    }
+    const auto view=worker.controller().view(AuthController::Clock::now());
+    if(view.result)worker.stop();else worker.cancel();
+    const auto error=worker.error();
+    if(!error.empty())std::cerr<<"Authorization session: "<<error<<"\n";
+    return view.result==AuthResult::Success?0:1;
+}
 void help(){
     std::cout<<"MobileGPU Android Java Minecraft PC viewer\n"
                "Usage: mobilegpu-viewer --connect BUS-PORT[.PORT...]\n"
+               "       mobilegpu-viewer --login BUS-PORT[.PORT...]\n"
                "       mobilegpu-viewer --help\n"
                "Use mobilegpu-pc --list to identify the physical USB path.\n"
                "Only the explicitly selected USB device is negotiated. Accept remote access\n"
@@ -87,10 +126,10 @@ int run(const UsbPath& selected){
 }
 int main(int argc,char** argv){
     if(argc==1||(argc==2&&std::string(argv[1])=="--help")){help();return 0;}
-    if(argc!=3||std::string(argv[1])!="--connect"){std::cerr<<"Invalid arguments (see --help)\n";return 2;}
+    if(argc!=3||(std::string(argv[1])!="--connect"&&std::string(argv[1])!="--login")){std::cerr<<"Invalid arguments (see --help)\n";return 2;}
     mobilegpu::pc::UsbPath path;
     try{path=mobilegpu::pc::parseUsbPath(argv[2]);}
     catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 2;}
-    try{return run(path);}
+    try{return std::string(argv[1])=="--login"?login(path):run(path);}
     catch(const std::exception& e){std::cerr<<"Viewer: "<<e.what()<<"\n";return 1;}
 }
