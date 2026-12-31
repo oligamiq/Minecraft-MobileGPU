@@ -1,0 +1,13 @@
+/MobileGL/
+/deps/
+/build-*/
+/android-sdk/
+/android-user/
+/gradle-cache/
+/tools/
+/logs/
+/artifacts/
+/egl-mobilegpu.json
+/tests/remote-pbuffer
+*.jks
+*.keystore

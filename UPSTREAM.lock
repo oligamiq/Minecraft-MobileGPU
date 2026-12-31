@@ -1,0 +1,8 @@
+MobileGL https://github.com/MobileGL-Dev/MobileGL.git 7a04609972a2886a55eab98e358f738dc37706ef
+glslang-External-spirv-tools https://github.com/KhronosGroup/SPIRV-Tools.git 33e02568181e3312f49a3cf33df470bf96ef293a
+glslang-External-spirv-headers https://github.com/KhronosGroup/SPIRV-Headers.git 2a611a970fdbc41ac2e3e328802aed9985352dca
+glslang-External-googletest https://github.com/google/googletest.git f8d7d77c06936315286eb55f8de22cd23c188571
+Gradle 8.10.2
+Android NDK 27.3.13750724
+Android platform 34
+Android CMake 3.22.1
