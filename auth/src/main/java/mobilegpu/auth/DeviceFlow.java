@@ -9,6 +9,7 @@ import java.util.Objects;
 
 /** One Android-local login attempt, never a proof of Minecraft ownership. */
 public final class DeviceFlow {
+    static final int MAX_CHALLENGE_SECONDS = 3600;
     private static final URI DEVICE_ENDPOINT = URI.create(
             "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode");
     private static final URI TOKEN_ENDPOINT = URI.create(
@@ -102,7 +103,7 @@ public final class DeviceFlow {
             int pollInterval = seconds(reply,"interval",5);
             if (device == null || device.length() > 8192 || user == null
                     || !user.matches("[A-Za-z0-9-]{1,32}") || uri == null
-                    || expires <= 0 || pollInterval <= 0 || reply.containsKey("error")) {
+                    || expires <= 0 || expires > MAX_CHALLENGE_SECONDS || pollInterval <= 0 || reply.containsKey("error")) {
                 finish(State.ERROR); return null;
             }
             long now = clock.millis();

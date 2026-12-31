@@ -68,7 +68,7 @@ Protocol v1 must continue rejecting 0x30 through 0x3f. After review, an extensio
 could define 0x30 AUTH_CHALLENGE, Android -> PC only, as one bounded record:
 u16 BE code length (1..32), ASCII alphanumeric/hyphen code bytes, u16 BE URI
 length (1..128), exact allowlisted ASCII HTTPS URI bytes, u32 BE expiry seconds
-(1..2147483647, matching Android integer range). Require active, locally authorized session, exact payload size,
+(1..3600, bounded authorization attempt). Require active, locally authorized session, exact payload size,
 no trailing bytes. The PC repeats the exact URI allowlist; no userinfo, port,
 query, fragment, alternate hosts or arbitrary redirects. Do not send device
 code, state, access/refresh token, account profile, credentials, or arbitrary

@@ -27,6 +27,7 @@ public final class AuthChallengeCodecTest {
         reject(record("A","https://www.microsoft.com:443/link",900));
         reject(record("A","https://www.microsoft.com/link",0));
         reject(record("A","https://www.microsoft.com/link",-1));
+        reject(record("A","https://www.microsoft.com/link",3601));
         byte[] nonascii=vector.clone(); nonascii[2]=(byte)0xff; reject(nonascii);
         System.out.println("AuthChallengeCodecTest PASS");
     }

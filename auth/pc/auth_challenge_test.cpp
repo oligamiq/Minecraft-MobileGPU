@@ -20,6 +20,7 @@ int main() {
         assert(!mobilegpu::auth::decode_challenge(fixture("A",uri)));
     assert(!mobilegpu::auth::decode_challenge(fixture("A","https://www.microsoft.com/link",0)));
     assert(!mobilegpu::auth::decode_challenge(fixture("A","https://www.microsoft.com/link",0xffffffffu)));
+    assert(!mobilegpu::auth::decode_challenge(fixture("A","https://www.microsoft.com/link",3601)));
     assert(mobilegpu::auth::decode_challenge(fixture("123","https://microsoft.com/devicelogin")));
     std::cout<<"auth_challenge_test PASS\n";
 }

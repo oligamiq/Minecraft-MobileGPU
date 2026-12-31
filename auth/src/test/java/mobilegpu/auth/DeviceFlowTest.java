@@ -69,6 +69,8 @@ public final class DeviceFlowTest {
             DeviceFlow bad=flow(c,h,true); h.replies.add(challenge(uri,60));
             check(bad.start(true)==null && bad.state()==DeviceFlow.State.ERROR,"unsafe verification URI rejected");
         }
+        f=flow(c,h,true); h.replies.add(challenge("https://www.microsoft.com/link",3601));
+        check(f.start(true)==null && f.state()==DeviceFlow.State.ERROR,"overlong challenge expiry rejected");
         f=flow(c,h,true); h.replies.add(challenge("https://microsoft.com/devicelogin",5)); f.start(true);
         int n=h.calls; c.now+=5000; f.poll(); check(f.state()==DeviceFlow.State.EXPIRED && h.calls==n,"expiry before poll");
         f=flow(c,h,true); h.replies.add(challenge("https://www.microsoft.com/link",60)); f.start(true);

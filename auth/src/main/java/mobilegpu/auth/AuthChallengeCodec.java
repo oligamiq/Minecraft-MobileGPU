@@ -11,7 +11,7 @@ public final class AuthChallengeCodec {
 
     public static byte[] encode(DeviceFlow.PublicChallenge challenge) {
         if(challenge==null || !validCode(challenge.userCode)
-                || challenge.verificationUri==null || challenge.expiresInSeconds<=0)
+                || challenge.verificationUri==null || challenge.expiresInSeconds<=0 || challenge.expiresInSeconds>DeviceFlow.MAX_CHALLENGE_SECONDS)
             throw invalid();
         String uri=challenge.verificationUri.toString();
         if(DeviceFlow.verificationUri(uri)==null) throw invalid();
@@ -30,7 +30,7 @@ public final class AuthChallengeCodec {
         if(b.remaining()!=4) throw invalid();
         int expiry=b.getInt();
         URI uri=DeviceFlow.verificationUri(uriText);
-        if(!validCode(code) || uri==null || expiry<=0) throw invalid();
+        if(!validCode(code) || uri==null || expiry<=0 || expiry>DeviceFlow.MAX_CHALLENGE_SECONDS) throw invalid();
         return new DeviceFlow.PublicChallenge(code,uri,expiry);
     }
 

@@ -102,3 +102,34 @@ amethyst-submodules.txt; amethyst-sdk-install.txt;
 amethyst-sdk36.1-install.txt; amethyst-gradle-version.txt;
 amethyst-jdk8-version.txt; amethyst-gradle-preflight.txt (canceled NDK28);
 amethyst-gradle-preflight-ndk27.txt (successful).
+
+## Integrated debug ARM64 build
+
+`apply-overlay.sh` verifies the exact clean upstream pin and both submodule
+pins, creates local branch `mcpg/aoa-integration`, applies input, remote-surface
+and auth-redaction patches sequentially, copies app Java helpers including the
+gated auth backend, runs CI's language-list generation, and checks the diff.
+It is intended for a fresh clean base checkout, not reapplication over an
+already integrated tree. No push, device installation, browser login or game
+download. The authentication backend remains registration-gated and not
+connected to an actual sign-in account.
+
+Create private work directory with at least several GiB available:
+```sh
+work=/mnt/hdd/minecraft-mobilegpu-android-build-20261231
+install -d -m 700 "$work" "$work/tmp" "$work/build" "$work/native" "$work/project-cache"
+cp -a gradle-cache "$work/gradle-cache"
+# Build Tools 36.0.0 is AGP 9.3.1's actual default. Use the existing exact
+# package if available, rather than another duplicate install:
+ln -s /home/oligami/Android/Sdk/build-tools/36.0.0 android-sdk/build-tools/36.0.0
+./auth/build-preflight/apply-overlay.sh
+MCPG_ANDROID_BUILD_ROOT="$work" ./auth/build-preflight/build-apk.sh
+```
+The script uses the local NDK27 compatibility override, output directories on
+HDD, JDK21 and JDK8 toolchain, and explicit arm64-v8a filters for all Android
+modules. It guards root filesystem free bytes >=3.5GB, HDD >=900MB, available
+memory >=1.15GB; max-workers=1, native build env limits 2 jobs, low priority,
+no daemon after task, no automatic SDK downloads. The output is debug signed
+with the existing upstream debug keystore; do not distribute as release.
+No assertion of a playable game before physical verification. Embedded CI JRE8
+artifact remains absent unless separately provisioned.

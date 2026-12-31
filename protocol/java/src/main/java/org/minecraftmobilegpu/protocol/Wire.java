@@ -11,7 +11,8 @@ public final class Wire {
     private Wire() {}
     public static final int MAX_RECORD=16384, HEADER_SIZE=16, MAX_PAYLOAD=MAX_RECORD-HEADER_SIZE, MAX_FRAME=8*1024*1024;
     public static final int HELLO=1, HELLO_ACK=2, KEY=3, REL_MOUSE=4, ABS_MOUSE=5, BUTTON=6,
-        SCROLL=7, TEXT=8, RELEASE_ALL=9, PING=10, PONG=11, CAPTURE_MODE=12, VIDEO_CONFIG=32, VIDEO_CHUNK=33;
+        SCROLL=7, TEXT=8, RELEASE_ALL=9, PING=10, PONG=11, CAPTURE_MODE=12, VIDEO_CONFIG=32, VIDEO_CHUNK=33,
+        AUTH_REQUEST=0x30, AUTH_CHALLENGE=0x31, AUTH_STATE=0x32, AUTH_RESULT=0x33, AUTH_CANCEL=0x34;
     private static final int MAGIC=0x4d435047;
 
     public static final class Record {
@@ -26,7 +27,7 @@ public final class Wire {
     private static int u8(byte x){return x & 255;}
     private static int u16(ByteBuffer p){return p.getShort() & 65535;}
     private static long u32(ByteBuffer p){return p.getInt() & 0xffffffffL;}
-    private static boolean known(int t){return (t>=HELLO && t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK;}
+    private static boolean known(int t){return (t>=HELLO && t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK||(t>=AUTH_REQUEST&&t<=AUTH_CANCEL);}
     public static byte[] encode(int type,long seq,byte[] payload) {
         require(seq>=0 && seq<=0xffffffffL,"sequence range");
         validate(type,payload);
@@ -44,6 +45,43 @@ public final class Wire {
         require(n<=MAX_PAYLOAD&&n==length-16,"payload length");
         byte[] p=new byte[(int)n];b.get(p);validate(type,p);
         return new Record(type,seq,p);
+    }
+    /** Public challenge only, never OAuth device_code or credentials. */
+    public static final class AuthChallenge {
+        public final String userCode,verificationUri;
+        public final int expiresInSeconds;
+        private AuthChallenge(String code,String uri,int expiry){
+            userCode=code;verificationUri=uri;expiresInSeconds=expiry;
+        }
+    }
+    public static boolean authVerificationUri(String uri){
+        return "https://www.microsoft.com/link".equals(uri)||"https://microsoft.com/devicelogin".equals(uri)||
+               "https://www.microsoft.com/devicelogin".equals(uri);
+    }
+    private static void validateAuthChallenge(String code,String uri,int expiry){
+        require(code!=null&&code.matches("[A-Za-z0-9-]{1,32}")&&authVerificationUri(uri)&&expiry>=1&&expiry<=3600,
+            "auth challenge fields");
+    }
+    private static String authText(ByteBuffer b,int max){
+        require(b.remaining()>=2,"auth challenge text length");
+        int n=u16(b);require(n>=1&&n<=max&&b.remaining()>=n,"auth challenge text length");
+        byte[] text=new byte[n];b.get(text);
+        for(byte x:text)require(x>=0,"auth challenge ASCII");
+        return new String(text,StandardCharsets.US_ASCII);
+    }
+    public static AuthChallenge decodeAuthChallenge(byte[] payload){
+        require(payload!=null&&payload.length>=10&&payload.length<=8+32+128,"auth challenge length");
+        ByteBuffer b=ByteBuffer.wrap(payload);
+        String code=authText(b,32),uri=authText(b,128);
+        require(b.remaining()==4,"auth challenge trailing/expiry");
+        int expiry=b.getInt();validateAuthChallenge(code,uri,expiry);
+        return new AuthChallenge(code,uri,expiry);
+    }
+    public static byte[] encodeAuthChallenge(String code,String uri,int expiry){
+        validateAuthChallenge(code,uri,expiry);
+        byte[] c=code.getBytes(StandardCharsets.US_ASCII),u=uri.getBytes(StandardCharsets.US_ASCII);
+        return ByteBuffer.allocate(8+c.length+u.length).putShort((short)c.length).put(c)
+            .putShort((short)u.length).put(u).putInt(expiry).array();
     }
     public static void validate(int type,byte[] payload) {
         int n=payload.length;
@@ -70,6 +108,10 @@ public final class Wire {
                 }catch(CharacterCodingException e){throw new IllegalArgumentException("UTF-8",e);}
                 break;
             case RELEASE_ALL:require(n==0,"release length");break;
+            case AUTH_REQUEST:case AUTH_CANCEL:require(n==0,"auth empty payload");break;
+            case AUTH_CHALLENGE:decodeAuthChallenge(payload);break;
+            case AUTH_STATE:require(n==1&&u8(p.get())<=2,"auth state");break;
+            case AUTH_RESULT:require(n==1&&u8(p.get())<=4,"auth result");break;
             case CAPTURE_MODE:require(n==1&&u8(p.get())<=1,"capture mode");break;
             case VIDEO_CONFIG:
                 require(n>=8,"config length");

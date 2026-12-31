@@ -6,6 +6,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -13,7 +14,8 @@ namespace mcpg {
 constexpr std::size_t MAX_RECORD=16384, HEADER_SIZE=16, MAX_PAYLOAD=MAX_RECORD-HEADER_SIZE, MAX_FRAME=8*1024*1024;
 enum Type : uint8_t {
     HELLO=1, HELLO_ACK=2, KEY=3, REL_MOUSE=4, ABS_MOUSE=5, BUTTON=6, SCROLL=7, TEXT=8,
-    RELEASE_ALL=9, PING=10, PONG=11, CAPTURE_MODE=12, VIDEO_CONFIG=32, VIDEO_CHUNK=33
+    RELEASE_ALL=9, PING=10, PONG=11, CAPTURE_MODE=12, VIDEO_CONFIG=32, VIDEO_CHUNK=33,
+    AUTH_REQUEST=0x30, AUTH_CHALLENGE=0x31, AUTH_STATE=0x32, AUTH_RESULT=0x33, AUTH_CANCEL=0x34
 };
 struct Record {Type type; uint32_t seq; std::vector<uint8_t> payload;};
 inline void require(bool valid,const char* reason){if(!valid)throw std::invalid_argument(reason);}
@@ -23,7 +25,7 @@ inline uint64_t u64(const uint8_t* p){return (uint64_t(u32(p))<<32)|u32(p+4);}
 inline void put32(std::vector<uint8_t>& result,uint32_t x){
     for(int shift=24;shift>=0;shift-=8)result.push_back(uint8_t(x>>shift));
 }
-inline bool known(Type t){return (t>=HELLO&&t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK;}
+inline bool known(Type t){return (t>=HELLO&&t<=CAPTURE_MODE)||t==VIDEO_CONFIG||t==VIDEO_CHUNK||(t>=AUTH_REQUEST&&t<=AUTH_CANCEL);}
 inline void validateText(const std::vector<uint8_t>& p){
     for(std::size_t i=0;i<p.size();){
         uint32_t c=p[i++],minimum=0;int remaining=0;
@@ -37,6 +39,48 @@ inline void validateText(const std::vector<uint8_t>& p){
         require(c>=minimum&&c<=0x10ffff&&!(c>=0xd800&&c<=0xdfff),"UTF-8 codepoint");
         require(c=='\t'||c=='\n'||(c>=32&&!(c>=127&&c<=159)),"text control");
     }
+}
+/** Public device authorization challenge only; never contains device_code or tokens. */
+struct AuthChallenge {
+    std::string userCode,verificationUri;
+    uint32_t expiresInSeconds;
+};
+inline bool authVerificationUri(const std::string& s){
+    return s=="https://www.microsoft.com/link"||s=="https://microsoft.com/devicelogin"||
+           s=="https://www.microsoft.com/devicelogin";
+}
+inline void validateAuthChallenge(const AuthChallenge& c){
+    require(!c.userCode.empty()&&c.userCode.size()<=32&&authVerificationUri(c.verificationUri)&&
+            c.expiresInSeconds>=1&&c.expiresInSeconds<=3600,"auth challenge fields");
+    for(char ch:c.userCode)require((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||
+        (ch>='0'&&ch<='9')||ch=='-',"auth challenge code");
+}
+inline AuthChallenge decodeAuthChallenge(const std::vector<uint8_t>& p){
+    require(p.size()>=10&&p.size()<=8+32+128,"auth challenge length");
+    std::size_t off=0;
+    auto text=[&](std::size_t max){
+        require(p.size()-off>=2,"auth challenge text length");
+        std::size_t n=u16(p.data()+off);off+=2;
+        require(n>=1&&n<=max&&p.size()-off>=n,"auth challenge text length");
+        std::string s;
+        s.reserve(n);
+        for(std::size_t i=0;i<n;++i){uint8_t x=p[off++];require(x<=127,"auth challenge ASCII");s.push_back(char(x));}
+        return s;
+    };
+    auto code=text(32),uri=text(128);
+    require(p.size()-off==4,"auth challenge trailing/expiry");
+    AuthChallenge c{std::move(code),std::move(uri),u32(p.data()+off)};
+    validateAuthChallenge(c);return c;
+}
+inline std::vector<uint8_t> encodeAuthChallenge(const AuthChallenge& c){
+    validateAuthChallenge(c);
+    std::vector<uint8_t> out;
+    auto text=[&](const std::string& s){
+        out.push_back(uint8_t(s.size()>>8));out.push_back(uint8_t(s.size()));
+        out.insert(out.end(),s.begin(),s.end());
+    };
+    text(c.userCode);text(c.verificationUri);put32(out,c.expiresInSeconds);
+    return out;
 }
 inline void validate(Type type,const std::vector<uint8_t>& p){
     auto n=p.size();const auto* b=p.data();
@@ -54,6 +98,10 @@ inline void validate(Type type,const std::vector<uint8_t>& p){
         case TEXT:
             require(n>=1&&n<=1024,"text length");validateText(p);break;
         case RELEASE_ALL:require(n==0,"release length");break;
+        case AUTH_REQUEST:case AUTH_CANCEL:require(n==0,"auth empty payload");break;
+        case AUTH_CHALLENGE:static_cast<void>(decodeAuthChallenge(p));break;
+        case AUTH_STATE:require(n==1&&b[0]<=2,"auth state");break;
+        case AUTH_RESULT:require(n==1&&b[0]<=4,"auth result");break;
         case CAPTURE_MODE:require(n==1&&b[0]<=1,"capture mode");break;
         case VIDEO_CONFIG:
             require(n>=8&&(b[0]==1||b[0]==2)&&b[1]==0,"codec/config");

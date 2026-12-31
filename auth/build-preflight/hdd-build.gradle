@@ -1,0 +1,21 @@
+// Local build outputs only; set MCPG_ANDROID_BUILD_ROOT to a private directory.
+// Explicit arm64 build, not a universal APK. This does not change upstream source.
+def base = System.getenv('MCPG_ANDROID_BUILD_ROOT')
+if (!base) throw new GradleException('MCPG_ANDROID_BUILD_ROOT is required')
+def work = new File(base)
+gradle.beforeProject { project ->
+    def name = project.path == ':' ? 'root' : project.path.substring(1).replace(':', '/')
+    project.layout.buildDirectory.set(new File(work, 'build/' + name))
+    ['com.android.library','com.android.application'].each { id ->
+        project.pluginManager.withPlugin(id) {
+            project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+                dsl.defaultConfig.ndk.abiFilters.clear()
+                dsl.defaultConfig.ndk.abiFilters.add('arm64-v8a')
+                if (project.path == ':androidnsbypass')
+                    dsl.externalNativeBuild.cmake.buildStagingDirectory = new File(work, 'native/' + name)
+                if (project.path == ':app_pojavlauncher')
+                    dsl.externalNativeBuild.ndkBuild.buildStagingDirectory = new File(work, 'native/' + name)
+            }
+        }
+    }
+}

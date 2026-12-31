@@ -47,7 +47,7 @@ inline std::optional<PublicChallenge> decode_challenge(const std::vector<std::ui
     if(!uri || !allowlisted_uri(*uri) || bytes.size()-offset!=4) return std::nullopt;
     std::uint32_t expiry=0;
     for(int i=0;i<4;++i) expiry=(expiry<<8)|bytes[offset++];
-    if(expiry==0 || expiry>static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) return std::nullopt;
+    if(expiry==0 || expiry>3600u) return std::nullopt;
     return PublicChallenge{*code,*uri,expiry};
 }
 }

@@ -14,7 +14,8 @@ public final class WireTest {
   byte[] bad=hello.clone();bad[4]=2;reject(()->Wire.decode(bad));
   reject(()->Wire.decode(Arrays.copyOf(hello,hello.length-1)));
   reject(()->Wire.decode(Arrays.copyOf(hello,hello.length+1)));
-  reject(()->Wire.encode(0x30,0,new byte[0]));
+  reject(()->Wire.encode(0x35,0,new byte[0]));
+  check(Wire.decode(Wire.encode(0x30,0,new byte[0])).type==0x30);
   reject(()->Wire.encode(Wire.TEXT,0,new byte[]{(byte)0xc0,(byte)0x80}));
   reject(()->Wire.encode(Wire.TEXT,0,new byte[]{0}));
   reject(()->Wire.encode(Wire.KEY,0,key(3)));
@@ -64,6 +65,23 @@ public final class WireTest {
   reject(()->Wire.encode(Wire.VIDEO_CHUNK,0,chunk(1,Wire.MAX_FRAME+1,0,0,(byte)1)));
   check(Wire.decode(Wire.encode(Wire.PING,0xffffffffL,new byte[8])).seq==0xffffffffL);
   reject(()->Wire.encode(Wire.PING,0x100000000L,new byte[8]));
+  byte[] challenge=Wire.encodeAuthChallenge("AB-12","https://www.microsoft.com/link",3600);
+  Wire.AuthChallenge decodedAuth=Wire.decodeAuthChallenge(challenge);
+  check(decodedAuth.userCode.equals("AB-12")&&decodedAuth.expiresInSeconds==3600);
+  int[] at={Wire.AUTH_REQUEST,Wire.AUTH_CHALLENGE,Wire.AUTH_STATE,Wire.AUTH_RESULT,Wire.AUTH_CANCEL};
+  byte[][] ap={new byte[0],challenge,new byte[]{2},new byte[]{0},new byte[0]};
+  for(int i=0;i<at.length;++i)System.out.println(hex(Wire.encode(at[i],i,ap[i])));
+  reject(()->Wire.encodeAuthChallenge("bad code","https://www.microsoft.com/link",1));
+  reject(()->Wire.encodeAuthChallenge("OK","https://www.microsoft.com/link?x=1",1));
+  reject(()->Wire.encodeAuthChallenge("OK","https://www.microsoft.com/link",3601));
+  reject(()->Wire.encodeAuthChallenge("OK","http://www.microsoft.com/link",1));
+  byte[] invalidExpiry=challenge.clone();invalidExpiry[invalidExpiry.length-1]=0x11;
+  reject(()->Wire.encode(Wire.AUTH_CHALLENGE,0,invalidExpiry));
+  byte[] invalidAscii=challenge.clone();invalidAscii[2]=(byte)0xff;reject(()->Wire.decodeAuthChallenge(invalidAscii));
+  reject(()->Wire.decodeAuthChallenge(Arrays.copyOf(challenge,challenge.length+1)));
+  reject(()->Wire.encode(Wire.AUTH_REQUEST,0,new byte[]{1}));reject(()->Wire.encode(Wire.AUTH_CANCEL,0,new byte[]{1}));
+  reject(()->Wire.encode(Wire.AUTH_STATE,0,new byte[]{3}));reject(()->Wire.encode(Wire.AUTH_RESULT,0,new byte[]{5}));
+  for(int t=0x35;t<=0x3f;t++){final int type=t;reject(()->Wire.encode(type,0,new byte[0]));}
   System.out.println("PASS java");
  }
 }

@@ -13,7 +13,8 @@ int main(){
  assert(h.str()=="4d4350470101000000000008000000000001020304050607");
  assert(decode(hello).seq==0);
  auto bad=hello;bad[4]=2;reject([&]{decode(bad);});bad=hello;bad.pop_back();reject([&]{decode(bad);});bad=hello;bad.push_back(0);reject([&]{decode(bad);});
- reject([]{encode(static_cast<Type>(0x30),0,{});});
+ reject([]{encode(static_cast<Type>(0x35),0,{});});
+ assert(decode(encode(static_cast<Type>(0x30),0,{})).type==static_cast<Type>(0x30));
  reject([]{encode(TEXT,0,{0xc0,0x80});});reject([]{encode(TEXT,0,{0});});
  reject([]{encode(KEY,0,{0,65,0,30,3,1,0,0});});
  reject([]{encode(ABS_MOUSE,0,{0,1,0,0,0,0,0,0});});
@@ -39,5 +40,21 @@ int main(){
  reject([]{encode(CAPTURE_MODE,0,{2});});reject([]{encode(VIDEO_CONFIG,0,{1,0,0,0,1,0,0,60});});
  auto oversized=chunk(1,1,0,0,{1});oversized[5]=129;reject([&]{encode(VIDEO_CHUNK,0,oversized);});
  assert(decode(encode(PING,0xffffffffU,{0,0,0,0,0,0,0,0})).seq==0xffffffffU);
+ const auto challenge=encodeAuthChallenge({"AB-12","https://www.microsoft.com/link",3600});
+ const auto decodedAuth=decodeAuthChallenge(challenge);
+ assert(decodedAuth.userCode=="AB-12"&&decodedAuth.expiresInSeconds==3600);
+ const std::vector<Type> at{AUTH_REQUEST,AUTH_CHALLENGE,AUTH_STATE,AUTH_RESULT,AUTH_CANCEL};
+ const std::vector<std::vector<uint8_t>> ap{{},challenge,{2},{0},{}};
+ for(std::size_t i=0;i<at.size();++i)std::cout<<hex(encode(at[i],uint32_t(i),ap[i]))<<"\n";
+ reject([]{encodeAuthChallenge({"bad code","https://www.microsoft.com/link",1});});
+ reject([]{encodeAuthChallenge({"OK","https://www.microsoft.com/link?x=1",1});});
+ reject([]{encodeAuthChallenge({"OK","https://www.microsoft.com/link",3601});});
+ reject([]{encodeAuthChallenge({"OK","http://www.microsoft.com/link",1});});
+ auto invalidAuth=challenge;invalidAuth.back()=0x11;reject([&]{encode(AUTH_CHALLENGE,0,invalidAuth);});
+ invalidAuth=challenge;invalidAuth[2]=0xff;reject([&]{decodeAuthChallenge(invalidAuth);});
+ invalidAuth=challenge;invalidAuth.push_back(0);reject([&]{decodeAuthChallenge(invalidAuth);});
+ reject([]{encode(AUTH_REQUEST,0,{1});});reject([]{encode(AUTH_CANCEL,0,{1});});
+ reject([]{encode(AUTH_STATE,0,{3});});reject([]{encode(AUTH_RESULT,0,{5});});
+ for(unsigned t=0x35;t<=0x3f;++t)reject([&]{encode(static_cast<Type>(t),0,{});});
  std::cout<<"PASS cpp\n";
 }
