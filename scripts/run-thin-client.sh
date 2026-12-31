@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 die() { printf '%s\n' "$*" >&2; exit 2; }
-usage() { printf 'Usage: %s [--usb | --wifi ADB-SERIAL] [--app ANDROID-PACKAGE [--display WIDTHxHEIGHT]]\n' "$0"; }
+usage() { printf 'Usage: %s [--usb | --wifi ADB-SERIAL] [--app ANDROID-PACKAGE | --background ANDROID-PACKAGE] [--display WIDTHxHEIGHT]\n' "$0"; }
 device=(-d)
 app=''
+background=false
 display=1920x1080
 display_set=false
 while (( $# )); do
@@ -13,7 +14,8 @@ while (( $# )); do
             (( $# >= 2 )) || die 'Wi-Fi requires an already connected wireless ADB device serial.'
             [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]] || die 'Invalid ADB serial.'
             device=(-s "$2"); shift 2 ;;
-        --app)
+        --app|--background)
+            [[ "$1" != --background ]] || background=true
             (( $# >= 2 )) || die 'Specify an installed Android package name.'
             [[ "$2" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]] || die 'Invalid Android package name.'
             app="$2"; shift 2 ;;
@@ -36,6 +38,9 @@ args=("${device[@]}" --keyboard=uhid --mouse=uhid '--mouse-bind=++++:++++'
       --max-fps=60 --no-clipboard-autosync)
 if [[ -n "$app" ]]; then
     args+=("--new-display=$display" "--start-app=$app")
+    if [[ "$background" == true ]]; then
+        args+=(--no-vd-system-decorations --no-power-on)
+    fi
 fi
 # No automatic ADB connect, TCP-mode enable, package installation, or device settings change.
 exec scrcpy "${args[@]}"

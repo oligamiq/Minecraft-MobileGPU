@@ -31,3 +31,11 @@ test ! -f "$TRACE_FILE"
 if "$s" --usb --app '+evil.app'; then exit 1; fi
 test ! -f "$TRACE_FILE"
 echo THIN_INPUT_ARGS_PASS
+"$s" --usb --background org.example.launcher
+grep -Fx -- '--new-display=1920x1080' "$TRACE_FILE"
+grep -Fx -- '--start-app=org.example.launcher' "$TRACE_FILE"
+grep -Fx -- '--no-vd-system-decorations' "$TRACE_FILE"
+grep -Fx -- '--no-power-on' "$TRACE_FILE"
+! grep -Fx -- '--turn-screen-off' "$TRACE_FILE"
+! grep -Fx -- '--no-vd-destroy-content' "$TRACE_FILE"
+echo BACKGROUND_ARGS_PASS
