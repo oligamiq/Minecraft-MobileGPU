@@ -2,6 +2,9 @@
 #include <libusb.h>
 #include <chrono>
 #include <thread>
+#ifdef MCPG_HAVE_WINUSB_SWAP
+#include "mcpg_winusb.h"
+#endif
 
 namespace mobilegpu::pc {
 namespace {
@@ -29,11 +32,21 @@ bool describe(libusb_device* dev, Device& result) {
 class RealHandle final : public UsbHandle {
     libusb_device_handle* h_;
     int claimed_ = -1;
+#ifdef MCPG_HAVE_WINUSB_SWAP
+    mcpg_winusb_swap* swap_ = nullptr;
+#endif
 public:
+#ifdef MCPG_HAVE_WINUSB_SWAP
+    RealHandle(libusb_device_handle* h, mcpg_winusb_swap* swap): h_(h), swap_(swap) {}
+#else
     explicit RealHandle(libusb_device_handle* h): h_(h) {}
+#endif
     ~RealHandle() override {
         if (claimed_ >= 0) libusb_release_interface(h_, claimed_);
         libusb_close(h_);
+#ifdef MCPG_HAVE_WINUSB_SWAP
+        if (swap_) mcpg_winusb_release(swap_);
+#endif
     }
     int control(std::uint8_t type, std::uint8_t req, std::uint16_t value,
                 std::uint16_t index, std::uint8_t* data, std::uint16_t len,
@@ -79,9 +92,37 @@ public:
 };
 class RealBackend final : public UsbBackend {
     libusb_context* context_ = nullptr;
+#ifdef MCPG_HAVE_WINUSB_SWAP
+    mcpg_winusb_swap* pendingAccessorySwap_ = nullptr;
+    libusb_device* findMatch(DeviceList& devices, const Device& candidate, bool checkAddress) {
+        libusb_device* match = nullptr;
+        for (auto it = devices.list; *it; ++it) {
+            Device d{};
+            if (!describe(*it, d) || !(d.path == candidate.path) ||
+                d.vid != candidate.vid || d.pid != candidate.pid) continue;
+            if (checkAddress && d.address != candidate.address) continue;
+            if (match) throw UsbError("ambiguous selected USB device");
+            match = *it;
+        }
+        return match;
+    }
+#endif
 public:
     RealBackend() { checked(libusb_init(&context_), "initialize libusb"); }
-    ~RealBackend() override { libusb_exit(context_); }
+    ~RealBackend() override {
+#ifdef MCPG_HAVE_WINUSB_SWAP
+        if (pendingAccessorySwap_) mcpg_winusb_release(pendingAccessorySwap_);
+#endif
+        libusb_exit(context_);
+    }
+#ifdef MCPG_HAVE_WINUSB_SWAP
+    void prepareAccessory() override {
+        if (pendingAccessorySwap_) return;
+        char err[512]{};
+        pendingAccessorySwap_ = mcpg_winusb_prepare_accessory(err, sizeof(err));
+        if (!pendingAccessorySwap_ && err[0] != '\0') throw UsbError(err);
+    }
+#endif
     std::vector<Device> enumerate() override {
         DeviceList devices(context_);
         std::vector<Device> result;
@@ -103,11 +144,45 @@ public:
         }
         if (!match) throw UsbError("selected device changed before open");
         libusb_device_handle* handle = nullptr;
+#ifdef MCPG_HAVE_WINUSB_SWAP
+        mcpg_winusb_swap* swap = nullptr;
+        if (isAccessory(candidate) && pendingAccessorySwap_) {
+            swap = pendingAccessorySwap_;
+            pendingAccessorySwap_ = nullptr;
+        }
+        int rc = libusb_open(match, &handle);
+        if (rc == LIBUSB_ERROR_ACCESS || rc == LIBUSB_ERROR_NOT_SUPPORTED) {
+            if (!swap) {
+                char err[512]{};
+                swap = mcpg_winusb_acquire(candidate.vid, candidate.pid, candidate.address, err, sizeof(err));
+                if (!swap) throw UsbError(err[0] ? err : "winusb-swap failed");
+            }
+            DeviceList refreshed(context_);
+            libusb_device* rematched = findMatch(refreshed, candidate, false);
+            if (!rematched) {
+                mcpg_winusb_release(swap);
+                throw UsbError("selected device did not reappear after WinUSB swap");
+            }
+            rc = libusb_open(rematched, &handle);
+            if (rc < 0) {
+                mcpg_winusb_release(swap);
+                checked(rc, "open selected USB device");
+            }
+        } else if (rc < 0) {
+            if (swap) mcpg_winusb_release(swap);
+            checked(rc, "open selected USB device");
+        }
+        std::unique_ptr<libusb_device_handle, decltype(&libusb_close)> guard(handle, libusb_close);
+        auto result = std::make_unique<RealHandle>(handle, swap);
+        guard.release();
+        return result;
+#else
         checked(libusb_open(match,&handle),"open selected USB device");
         std::unique_ptr<libusb_device_handle, decltype(&libusb_close)> guard(handle,libusb_close);
         auto result = std::make_unique<RealHandle>(handle);
         guard.release();
         return result;
+#endif
     }
     void waitMs(unsigned ms) override { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 };

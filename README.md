@@ -37,7 +37,9 @@ PCとスマホはUSB (AOA: Android Open Accessory) で直接つなぎます。AD
 ソースからビルドせずに試す場合は、[GitHub Releases](https://github.com/oligamiq/Minecraft-MobileGPU/releases) から最新のプレリリースをダウンロードしてください。
 
 1. **Android**: `minecraft-mobilegpu-android-arm64-debug.apk` をスマホにインストールします (arm64-v8a / デバッグ署名)。
-2. **PC (Windows)**: `minecraft-mobilegpu-windows-x64.zip` を任意のフォルダに展開します (`mobilegpu-viewer.exe`, `mobilegpu-pc.exe` と必要な DLL が一式入っています)。
+2. **PC (Windows)**: `minecraft-mobilegpu-windows-x64.zip` を任意のフォルダに展開します (`mobilegpu-viewer.exe`, `mobilegpu-pc.exe`, `winusb-swap.exe` と必要な DLL が一式入っています)。
+   - Windows では接続時に [winusb-swap](https://github.com/Capitata-dev/winusb-swap) を使って対象スマホだけ一時的に WinUSB へ切り替え、終了時に元のドライバへ戻します (Zadig は不要です)。
+   - 初回のみ管理者権限の PowerShell で `.\winusb-swap.exe install MinecraftMobileGPU` を実行すると、以降は通常権限のまま使えます (サービスを入れない場合は `mobilegpu-viewer.exe` を管理者として実行してください)。
 3. **PC (Linux)**: `minecraft-mobilegpu-linux-x64.tar.gz` を展開します (システムに SDL3, FFmpeg 8, libusb-1.0 の共有ライブラリが必要です。合わない場合は下の「ビルド」を参照してください)。
 
 展開後、下記の「使い方」の手順で USB 接続とサインインを行います。

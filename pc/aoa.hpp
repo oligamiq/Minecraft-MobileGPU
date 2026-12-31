@@ -45,6 +45,7 @@ public:
     virtual std::vector<Device> enumerate() = 0;
     virtual std::unique_ptr<UsbHandle> open(const Device& device) = 0;
     virtual void waitMs(unsigned ms) = 0;
+    virtual void prepareAccessory() {}
 };
 bool isAccessory(const Device& d);
 BulkPair chooseBulkPair(const std::vector<Interface>& interfaces);

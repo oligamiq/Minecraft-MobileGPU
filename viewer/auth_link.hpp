@@ -25,7 +25,7 @@ public:
         transport_.connect(selected_);
         const auto nonce=mobilegpu::pc::sessionNonce();
         send(mcpg::HELLO,nonce);
-        const auto ack=mcpg::decode(transport_.readRecord(5000));
+        const auto ack=mcpg::decode(transport_.readRecord(30000));
         incoming_.accept(ack.seq);
         if(ack.type!=mcpg::HELLO_ACK||ack.payload!=nonce)throw mobilegpu::pc::UsbError("unexpected HELLO_ACK");
         send(mcpg::AUTH_REQUEST,{});

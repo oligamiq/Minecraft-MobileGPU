@@ -1,0 +1,17 @@
+[package]
+name = "winusb_swap_ffi"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+name = "mcpg_winusb"
+crate-type = ["staticlib"]
+
+[target.'cfg(windows)'.dependencies]
+winusb-swap = { git = "https://github.com/Capitata-dev/winusb-swap.git" }
+windows = { version = "0.101.0", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+] }

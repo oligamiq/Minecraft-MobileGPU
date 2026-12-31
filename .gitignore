@@ -13,3 +13,4 @@
 *.keystore
 
 /Amethyst-Android/
+/windows/winusb_swap_ffi/target/

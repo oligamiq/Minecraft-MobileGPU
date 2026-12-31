@@ -92,6 +92,7 @@ void AoaTransport::connect(const UsbPath& selected) {
         // Do not probe any device during re-enumeration; match the SAME physical path.
         for (unsigned i = 0; i < reenumerationAttempts; ++i) {
             backend_.waitMs(pollMs);
+            backend_.prepareAccessory();
             const auto candidates = backend_.enumerate();
             const Device* match = nullptr;
             for (const auto& candidate : candidates) {
