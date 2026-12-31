@@ -1,6 +1,7 @@
 #include "worker.hpp"
 #include "auth_link.hpp"
 #include "auth_window.hpp"
+#include "wifi_connect.hpp"
 #include <iostream>
 
 namespace {
@@ -8,14 +9,13 @@ using namespace mcpg;
 using namespace mcpg::viewer;
 using namespace mobilegpu::pc;
 class RealLink final:public ViewerLink {
-    std::unique_ptr<UsbBackend> backend_;
-    AoaTransport transport_;
+    TcpTransport transport_;
     Session session_;
-    UsbPath selected_;
+    HostPort selected_;
 public:
-    RealLink(UsbPath selected,SessionCallbacks callbacks):
-        backend_(makeLibusbBackend()),transport_(*backend_),session_(transport_,std::move(callbacks)),selected_(std::move(selected)){}
-    void start()override{transport_.connect(selected_);session_.start(sessionNonce(),5000);}
+    RealLink(HostPort selected,SessionCallbacks callbacks):
+        session_(transport_,std::move(callbacks)),selected_(std::move(selected)){}
+    void start()override{transport_.connect(selected_.host,selected_.port,10000);session_.start(sessionNonce(),5000);}
     void readOne()override{session_.readOne(5000);}
     void send(const InputEvent& event)override{session_.sendInput(event.type,event.payload,500);}
     void ping(const std::vector<uint8_t>& timestamp)override{session_.ping(timestamp,500);}
@@ -25,12 +25,11 @@ struct SDLGuard {
     SDLGuard(){sdlcheck(SDL_Init(SDL_INIT_VIDEO),"SDL initialization");}
     ~SDLGuard(){SDL_Quit();}
 };
-int login(const UsbPath& selected){
+int login(const HostPort& selected){
     SDLGuard sdl;
     AuthWindow window;
-    auto backend=makeLibusbBackend();
-    AoaTransport transport(*backend);
-    AuthWorker worker([&](ViewerAuthCallbacks cb){return std::make_unique<AoaAuthLink>(transport,selected,std::move(cb));});
+    TcpTransport transport;
+    AuthWorker worker([&](ViewerAuthCallbacks cb){return makeTcpAuthLink(transport,selected,std::move(cb));});
     worker.start();
     bool quit=false;
     std::string notice;
@@ -70,13 +69,13 @@ int login(const UsbPath& selected){
     return view.result==AuthResult::Success?0:1;
 }
 void help(){
-    std::cout<<"MobileGPU Android Java Minecraft PC viewer\n"
-               "Usage: mobilegpu-viewer --connect BUS-PORT[.PORT...]\n"
-               "       mobilegpu-viewer --login BUS-PORT[.PORT...]\n"
+    std::cout<<"MobileGPU Android Java Minecraft PC viewer (Wi-Fi Direct)\n"
+               "Usage: mobilegpu-viewer --connect [--host IP[:PORT]] [--wifi-ssid SSID --wifi-pass PASS]\n"
+               "       mobilegpu-viewer --login   [--host IP[:PORT]] [--wifi-ssid SSID --wifi-pass PASS]\n"
                "       mobilegpu-viewer --help\n"
-               "Use mobilegpu-pc --list to identify the physical USB path.\n"
-               "Only the explicitly selected USB device is negotiated. Accept remote access\n"
-               "locally on Android. Close viewer to release input and disconnect.\n";
+               "Default host is 192.168.49.1:40613 (Android Wi-Fi Direct Group Owner).\n"
+               "If --wifi-ssid and --wifi-pass are given, connects OS Wi-Fi before opening TCP.\n"
+               "Close viewer to release input and disconnect.\n";
 }
 bool relevant(const SDL_Event& e,SDL_WindowID id){
     switch(e.type){
@@ -90,7 +89,7 @@ bool relevant(const SDL_Event& e,SDL_WindowID id){
         default:return false;
     }
 }
-int run(const UsbPath& selected){
+int run(const HostPort& selected){
     SDLGuard sdl;
     Display display("MobileGPU - waiting for Android",1280,720);
     InputRouter input;
@@ -134,10 +133,26 @@ int run(const UsbPath& selected){
 }
 int main(int argc,char** argv){
     if(argc==1||(argc==2&&std::string(argv[1])=="--help")){help();return 0;}
-    if(argc!=3||(std::string(argv[1])!="--connect"&&std::string(argv[1])!="--login")){std::cerr<<"Invalid arguments (see --help)\n";return 2;}
-    mobilegpu::pc::UsbPath path;
-    try{path=mobilegpu::pc::parseUsbPath(argv[2]);}
+    std::string mode;
+    std::string hostSpec="192.168.49.1:40613";
+    std::string ssid,pass;
+    for(int i=1;i<argc;++i){
+        std::string a=argv[i];
+        if((a=="--connect"||a=="--login")&&mode.empty()){mode=a;}
+        else if(a=="--host"&&i+1<argc){hostSpec=argv[++i];}
+        else if(a=="--wifi-ssid"&&i+1<argc){ssid=argv[++i];}
+        else if(a=="--wifi-pass"&&i+1<argc){pass=argv[++i];}
+        else{std::cerr<<"Invalid arguments (see --help)\n";return 2;}
+    }
+    if(mode.empty()||(!ssid.empty()&&pass.empty())||(ssid.empty()&&!pass.empty())){
+        std::cerr<<"Invalid arguments (see --help)\n";return 2;
+    }
+    HostPort path;
+    try{path=mobilegpu::pc::parseHostPort(hostSpec);}
     catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 2;}
-    try{return std::string(argv[1])=="--login"?login(path):run(path);}
+    try{
+        if(!ssid.empty())mobilegpu::pc::connectWifi(ssid,pass);
+        return mode=="--login"?login(path):run(path);
+    }
     catch(const std::exception& e){std::cerr<<"Viewer: "<<e.what()<<"\n";return 1;}
 }

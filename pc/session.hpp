@@ -14,8 +14,8 @@ struct SessionCallbacks {
 };
 class Session final {
 public:
-    // One Session per connected AoaTransport; transport outlives Session.
-    explicit Session(AoaTransport& transport, SessionCallbacks callbacks={});
+    // One Session per connected transport; transport outlives Session.
+    explicit Session(ITransport& transport, SessionCallbacks callbacks={});
     ~Session();
     Session(const Session&)=delete;
     Session& operator=(const Session&)=delete;
@@ -29,7 +29,7 @@ public:
     void stop(unsigned timeoutMs) noexcept;
     bool active() const noexcept { return active_.load(); }
 private:
-    AoaTransport& transport_;
+    ITransport& transport_;
     SessionCallbacks callbacks_;
     std::atomic<bool> active_{false};
     bool used_=false;

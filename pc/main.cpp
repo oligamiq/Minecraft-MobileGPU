@@ -1,38 +1,51 @@
 #include "session.hpp"
-#include <iomanip>
+#include "tcp_transport.hpp"
+#include "wifi_connect.hpp"
 #include <iostream>
+#include <string>
 
 int main(int argc, char** argv) {
     using namespace mobilegpu::pc;
-    // No implicit probing/negotiation. This inventory-only CLI does not open devices.
-    if (argc == 1 || (argc==2 && std::string(argv[1])=="--help")) {
-        std::cout << "MobileGPU AOA host transport\nUsage: mobilegpu-pc --list | --connect BUS-PORT\n"
-                     "List USB physical paths and VID:PID without opening or negotiating devices.\n"
-                     "--connect performs one explicit AOA/MCPG handshake and cleanly disconnects.\n";
+    if (argc == 1 || (argc == 2 && std::string(argv[1]) == "--help")) {
+        std::cout << "MobileGPU Wi-Fi Direct host transport\n"
+                     "Usage: mobilegpu-pc --connect [--host IP[:PORT]] [--wifi-ssid SSID --wifi-pass PASS]\n"
+                     "Default host is 192.168.49.1:40613 (Android Wi-Fi Direct Group Owner).\n"
+                     "--connect performs one MCPG handshake and cleanly disconnects.\n";
         return 0;
     }
-    if (argc==3 && std::string(argv[1])=="--connect") {
-        try {
-            auto selected=parseUsbPath(argv[2]); // no device access for invalid input
-            auto backend=makeLibusbBackend();
-            AoaTransport transport(*backend);
-            transport.connect(selected);
-            Session session(transport);
-            session.start(sessionNonce(),5000);
-            std::cout<<"MCPG handshake complete on "<<selected.str()<<"\n";
-            session.stop(250);
-            return 0;
-        } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
+    bool doConnect = false;
+    std::string hostSpec = "192.168.49.1:40613";
+    std::string ssid, pass;
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--connect") { doConnect = true; }
+        else if (a == "--host" && i + 1 < argc) { hostSpec = argv[++i]; }
+        else if (a == "--wifi-ssid" && i + 1 < argc) { ssid = argv[++i]; }
+        else if (a == "--wifi-pass" && i + 1 < argc) { pass = argv[++i]; }
+        else { std::cerr << "Unknown or incomplete argument: " << a << " (see --help)\n"; return 2; }
     }
-    if (argc!=2 || std::string(argv[1])!="--list") { std::cerr<<"Unknown argument (see --help)\n"; return 2; }
+    if (!doConnect) {
+        std::cerr << "Missing --connect (see --help)\n";
+        return 2;
+    }
     try {
-        auto backend = makeLibusbBackend();
-        for (const auto& d: backend->enumerate()) {
-            std::cout << d.path.str() << " address=" << static_cast<unsigned>(d.address)
-                      << " " << std::hex << std::setfill('0') << std::setw(4) << d.vid << ":"
-                      << std::setw(4) << d.pid << std::dec
-                      << (isAccessory(d) ? " accessory" : "") << "\n";
+        if (!ssid.empty() || !pass.empty()) {
+            if (ssid.empty() || pass.empty()) {
+                std::cerr << "Both --wifi-ssid and --wifi-pass are required together\n";
+                return 2;
+            }
+            connectWifi(ssid, pass);
         }
+        auto ep = parseHostPort(hostSpec);
+        TcpTransport transport;
+        transport.connect(ep.host, ep.port);
+        Session session(transport);
+        session.start(sessionNonce(), 5000);
+        std::cout << "MCPG handshake complete on " << ep.host << ":" << ep.port << "\n";
+        session.stop(250);
         return 0;
-    } catch (const std::exception& e) { std::cerr << e.what() << "\n"; return 1; }
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\n";
+        return 1;
+    }
 }

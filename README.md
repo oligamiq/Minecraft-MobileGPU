@@ -1,9 +1,9 @@
 # Minecraft-MobileGPU
 
 Androidスマホ上でMinecraft Java版を動かし、PCを画面・キーボード・マウスとして使う試作です。
-PCとスマホはUSB (AOA: Android Open Accessory) で直接つなぎます。ADBやscrcpyは使いません。
+PCとスマホは **Wi-Fi Direct** (スマホを Group Owner とした直接 Wi-Fi + TCP 通信) でつなぎます。USB ドライバ入れ替え (WinUSB / Zadig) や ADB、scrcpy は不要です。
 
-> **開発中です。** 実機のUSB接続、実アカウントでのサインイン、ゲームの起動と操作は、まだ一度も確認していません。
+> **開発中です。** 実機での Wi-Fi Direct グループ起動および TCP ハンドシェイクは確認済みですが、実アカウントでのサインイン・ゲームの起動と操作・FPS・遅延は未確認です。
 
 ## 状況
 
@@ -21,34 +21,32 @@ PCとスマホはUSB (AOA: Android Open Accessory) で直接つなぎます。AD
 | ディレクトリ | 内容 |
 |---|---|
 | `protocol/` | MCPG v1のレコード形式 |
-| `pc/` | libusbによるAOA接続 |
+| `pc/` | TCP 接続・OS Wi-Fi 自動接続 (Windows `netsh` / Linux `nmcli`) |
 | `viewer/` | PCのアプリ (SDL3 + FFmpeg) |
-| `android/` | Android側のコードと、Amethystに当てるpatch |
+| `android/` | Android側のコード (Wi-Fi Direct Group Owner / TCP) と、Amethystに当てるpatch |
 | `video/` | Androidの映像エンコード |
 | `integration/` | C++とJavaをつなぐ結合テスト |
 | `windows/` | Windows向けビルド |
 | `auth/` | ログ出力の削除patchとビルド用スクリプト。デバイスコード方式のコードは不使用 |
 
-仕様は [docs/superpowers/specs/2026-12-31-aoa-remote-java.md](docs/superpowers/specs/2026-12-31-aoa-remote-java.md) が現行です。
-`docs/design.md` と `scripts/` は、以前の方式 (MobileGL / scrcpy) のもので、今は使いません。
+仕様は [docs/superpowers/specs/2026-12-31-wifi-direct-remote-java.md](docs/superpowers/specs/2026-12-31-wifi-direct-remote-java.md) が現行です。
+`docs/superpowers/specs/2026-12-31-aoa-remote-java.md` と `docs/design.md`・`scripts/` は、以前の方式 (AOA / MobileGL / scrcpy) のもので、今は使いません。
 
 ## リリースから始める
 
 ソースからビルドせずに試す場合は、[GitHub Releases](https://github.com/oligamiq/Minecraft-MobileGPU/releases) から最新のプレリリースをダウンロードしてください。
 
 1. **Android**: `minecraft-mobilegpu-android-arm64-debug.apk` をスマホにインストールします (arm64-v8a / デバッグ署名)。
-2. **PC (Windows)**: `minecraft-mobilegpu-windows-x64.zip` を任意のフォルダに展開します (`mobilegpu-viewer.exe`, `mobilegpu-pc.exe`, `winusb-swap.exe` と必要な DLL が一式入っています)。
-   - Windows では接続時に [winusb-swap](https://github.com/Capitata-dev/winusb-swap) を使って対象スマホだけ一時的に WinUSB へ切り替え、終了時に元のドライバへ戻します (Zadig は不要です)。
-   - 初回のみ管理者権限の PowerShell で `.\winusb-swap.exe install MinecraftMobileGPU` を実行すると、以降は通常権限のまま使えます (サービスを入れない場合は `mobilegpu-viewer.exe` を管理者として実行してください)。
-3. **PC (Linux)**: `minecraft-mobilegpu-linux-x64.tar.gz` を展開します (システムに SDL3, FFmpeg 8, libusb-1.0 の共有ライブラリが必要です。合わない場合は下の「ビルド」を参照してください)。
+2. **PC (Windows)**: `minecraft-mobilegpu-windows-x64.zip` を任意のフォルダに展開します (`mobilegpu-viewer.exe`, `mobilegpu-pc.exe` と必要な DLL が一式入っています。ドライバ入れ替えは不要です)。
+3. **PC (Linux)**: `minecraft-mobilegpu-linux-x64.tar.gz` を展開します (システムに SDL3, FFmpeg 8 の共有ライブラリ、自動 Wi-Fi 接続を使う場合は `nmcli` が必要です。合わない場合は下の「ビルド」を参照してください)。
 
-展開後、下記の「使い方」の手順で USB 接続とサインインを行います。
+展開後、下記の「使い方」の手順で Wi-Fi Direct 接続とサインインを行います。
 
 ## ビルド
 
 ### PC (Linux)
 
-必要なもの: CMake, C++17コンパイラ, libusb-1.0, SDL3, FFmpegの開発ファイル。
+必要なもの: CMake, C++17コンパイラ, SDL3, FFmpegの開発ファイル。
 
 ```sh
 cmake -S pc -B build-pc && cmake --build build-pc
@@ -80,24 +78,22 @@ git -C Amethyst-Android submodule update --init --recursive
 JDK 21, NDK 27.3, 作業ディレクトリ `MCPG_ANDROID_BUILD_ROOT`)。準備の内容は
 [auth/build-preflight/README.md](auth/build-preflight/README.md) にあります。
 
-## 使い方 (実機では未確認)
-
-まずスマホを USB でつなぎ、USB 上の位置 (`BUS-PORT`) を調べます。
-(リリース版を展開したディレクトリで実行します。ソースからビルドした場合は `build-pc/`・`build-viewer/` 配下になります。Windows では `.exe` を付けて実行してください。)
-
-```sh
-# Linux
-./mobilegpu-pc --list
-# Windows (PowerShell / cmd)
-.\mobilegpu-pc.exe --list
-```
+## 使い方
 
 ### サインイン
 
-1. PC: `./mobilegpu-viewer --login BUS-PORT` (Windows は `.\mobilegpu-viewer.exe --login BUS-PORT`)
-2. スマホ: Microsoftアカウントの追加を選び、**Connect to PC** を押す (USBを許可した後は、もう一度押す)
-3. PC: `O` を押してブラウザでサインインする
-4. PC: 最後に表示される白紙ページのURL全体をコピーし、viewerで `V` を押す
+1. スマホ: Microsoftアカウントの追加を選び、**Start Wi-Fi Direct** を押します (権限ダイアログが出たら許可してもう一度押します)。
+2. スマホ画面に **SSID** (`DIRECT-...`) と **Password**、接続先 (`192.168.49.1:40613`) が表示されます。
+3. PC: 自動で Wi-Fi 接続してサインイン画面を開く場合:
+   ```sh
+   # Linux
+   ./mobilegpu-viewer --login --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
+   # Windows (PowerShell)
+   .\mobilegpu-viewer.exe --login --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
+   ```
+   (すでに PC をその Wi-Fi Direct SSID に手動で接続済みの場合は、`--wifi-ssid` / `--wifi-pass` を省略して `--login` だけで接続できます。別の IP/ポートを使う場合は `--host IP:PORT` を指定します。)
+4. PC: `O` を押してブラウザでサインインする
+5. PC: 最後に表示される白紙ページのURL全体をコピーし、viewerで `V` を押す
 
 URLには一時的な認可コードが入っているので、他の人に見せないでください。
 コードの引き換えと所有確認はスマホで行い、トークンはPCに送りません。
@@ -105,8 +101,15 @@ URLには一時的な認可コードが入っているので、他の人に見�
 ### ゲーム
 
 1. スマホでゲームを起動し、**Remote PC** を選ぶ
-2. スマホの画面でUSB接続を開始する
-3. PC: `./mobilegpu-viewer --connect BUS-PORT` (Windows は `.\mobilegpu-viewer.exe --connect BUS-PORT`)
+2. スマホの画面で **Start / stop Wi-Fi Direct** を押す (表示される SSID / Password に接続)
+3. PC:
+   ```sh
+   # Linux
+   ./mobilegpu-viewer --connect --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
+   # Windows (PowerShell)
+   .\mobilegpu-viewer.exe --connect --wifi-ssid "DIRECT-..." --wifi-pass "パスワード"
+   ```
+   (接続済みなら `./mobilegpu-viewer --connect` / `.\mobilegpu-viewer.exe --connect` のみで接続できます。)
 
 ## テスト
 

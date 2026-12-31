@@ -1,4 +1,5 @@
 #pragma once
+#include "transport.hpp"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -8,7 +9,6 @@
 #include <vector>
 
 namespace mobilegpu::pc {
-using Bytes = std::vector<std::uint8_t>;
 struct UsbPath {
     std::uint8_t bus = 0;
     Bytes ports;
@@ -27,7 +27,7 @@ struct Interface {
     std::vector<Endpoint> endpoints;
 };
 struct BulkPair { int number, alternate; std::uint8_t in, out; std::uint16_t outMaxPacket; };
-class UsbError : public std::runtime_error { public: using std::runtime_error::runtime_error; };
+class UsbError : public TransportError { public: using TransportError::TransportError; };
 class UsbHandle {
 public:
     virtual ~UsbHandle() = default;
@@ -49,7 +49,7 @@ public:
 };
 bool isAccessory(const Device& d);
 BulkPair chooseBulkPair(const std::vector<Interface>& interfaces);
-class AoaTransport final {
+class AoaTransport final : public ITransport {
 public:
     // Backend outlives transport and its handles. connect() requires no active I/O.
     // One reader and one writer may run concurrently; close is safe during I/O.
@@ -58,10 +58,10 @@ public:
     AoaTransport(const AoaTransport&) = delete;
     AoaTransport& operator=(const AoaTransport&) = delete;
     void connect(const UsbPath& selected);
-    void close() noexcept;
-    bool connected() const noexcept;
-    Bytes readRecord(unsigned timeoutMs);
-    void writeRecord(const Bytes& record, unsigned timeoutMs);
+    void close() noexcept override;
+    bool connected() const noexcept override;
+    Bytes readRecord(unsigned timeoutMs) override;
+    void writeRecord(const Bytes& record, unsigned timeoutMs) override;
 private:
     UsbBackend& backend_;
     std::shared_ptr<UsbHandle> handle_;

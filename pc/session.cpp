@@ -8,7 +8,7 @@ bool isInput(mcpg::Type t) {
     return t==KEY || t==REL_MOUSE || t==ABS_MOUSE || t==BUTTON || t==SCROLL || t==TEXT || t==RELEASE_ALL;
 }
 }
-Session::Session(AoaTransport& t,SessionCallbacks cb):transport_(t),callbacks_(std::move(cb)){}
+Session::Session(ITransport& t,SessionCallbacks cb):transport_(t),callbacks_(std::move(cb)){}
 Session::~Session(){stop(100);}
 void Session::sendLocked(mcpg::Type type,const Bytes& payload,unsigned timeoutMs) {
     transport_.writeRecord(mcpg::encode(type,outgoing_.next(),payload),timeoutMs);

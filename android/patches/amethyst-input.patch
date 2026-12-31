@@ -258,7 +258,7 @@
 -                    android.R.layout.simple_list_item_1, getResources().getStringArray(R.array.menu_ingame));
 +            gameActionArrayAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
 +                    new java.util.ArrayList<>(java.util.Arrays.asList(getResources().getStringArray(R.array.menu_ingame))));
-+            gameActionArrayAdapter.add("Remote PC (USB): start / stop");
++            gameActionArrayAdapter.add("Remote PC (Wi-Fi Direct): start / stop");
              gameActionClickListener = (parent, view, position, id) -> {
                  switch(position) {
                      case 0: dialogForceClose(MainActivity.this); break;

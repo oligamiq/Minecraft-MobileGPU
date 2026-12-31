@@ -36,12 +36,12 @@
 +        panel.setGravity(android.view.Gravity.CENTER);
 +        panel.setPadding(32,32,32,32);
 +        android.widget.TextView info = new android.widget.TextView(this);
-+        info.setText("Remote PC mode (experimental). Game renders directly to its encoder. "
-+                + "When ready, connect USB on the selected PC, then press Start / stop USB. "
-+                + "You may leave this phone screen; Quit game or remove the task to end the game.");
++        info.setText("Remote PC mode (Wi-Fi Direct). Game renders directly to its encoder. "
++                + "Press Start / stop Wi-Fi Direct to create the group (192.168.49.1:40613), "
++                + "then run mobilegpu-viewer --connect on the PC.");
 +        panel.addView(info);
 +        android.widget.Button usb = new android.widget.Button(this);
-+        usb.setText("Start / stop USB");
++        usb.setText("Start / stop Wi-Fi Direct");
 +        usb.setOnClickListener(v -> {
 +            org.minecraftmobilegpu.android.RemoteGameOwner owner = GameService.remoteOwner();
 +            if (owner != null) owner.accessory().toggle(this);

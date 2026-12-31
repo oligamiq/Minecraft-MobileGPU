@@ -53,7 +53,7 @@ new file mode 100644
 index 0000000..c50f8c0
 --- /dev/null
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/PcSignInFragment.java
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,95 @@
 +package net.kdt.pojavlaunch.fragments;
 +
 +import android.net.Uri;
@@ -103,9 +103,9 @@ index 0000000..c50f8c0
 +        status.setGravity(Gravity.CENTER);
 +        status.setTextColor(0xFFFFFFFF);
 +        status.setPadding(0, 0, 0, 32);
-+        status.setText("Connect USB, run mobilegpu-viewer --login on the PC, then press Connect.");
++        status.setText("Press Start Wi-Fi Direct, then run mobilegpu-viewer --login on the PC.");
 +        Button connect = new Button(requireContext());
-+        connect.setText("Connect to PC");
++        connect.setText("Start Wi-Fi Direct");
 +        mAccessory = new LauncherAccessory((code, done) -> MAIN.post(() -> {
 +            if (sPending != null) {
 +                done.done(false);
@@ -119,21 +119,24 @@ index 0000000..c50f8c0
 +                    .appendQueryParameter("code", code).build());
 +        }));
 +        connect.setOnClickListener(v -> {
-+            try {
-+                String msg = mAccessory.connect(requireActivity());
++            connect.setEnabled(false);
++            mAccessory.start(requireActivity(), msg -> {
++                if (!isAdded()) return;
 +                status.setText(msg);
-+                if ("Connected. Continue on the PC.".equals(msg)) {
-+                    connect.setEnabled(false);
++                if (msg.startsWith("Allow ") || msg.startsWith("Cannot ") || msg.startsWith("Wi-Fi Direct ") || msg.startsWith("Timed out")) {
++                    connect.setEnabled(true);
++                } else if (msg.startsWith("PC connected")) {
 +                    connect.setText("Connected");
-+                } else if ("Allow USB access, then press again".equals(msg)) {
-+                    connect.setEnabled(false);
-+                    connect.postDelayed(() -> {
-+                        if (isAdded()) connect.setEnabled(true);
-+                    }, 1200);
++                } else if (msg.startsWith("Wi-Fi Direct ready")) {
++                    connect.setText("Stop Wi-Fi Direct");
++                    connect.setEnabled(true);
++                    connect.setOnClickListener(v2 -> {
++                        mAccessory.close();
++                        status.setText("Wi-Fi Direct stopped.");
++                        connect.setEnabled(false);
++                    });
 +                }
-+            } catch (RuntimeException e) {
-+                status.setText("Cannot open USB accessory");
-+            }
++            });
 +        });
 +        layout.addView(status);
 +        layout.addView(connect);
@@ -159,3 +162,22 @@ index 5166206..84da57b 100644
          mLocalButton.setOnClickListener(v -> hasNoOnlineProfileDialog(requireActivity(), () -> Tools.swapFragment(requireActivity(), LocalLoginFragment.class, LocalLoginFragment.TAG, null)));
      }
  }
+diff --git a/app_pojavlauncher/src/main/AndroidManifest.xml b/app_pojavlauncher/src/main/AndroidManifest.xml
+index 296fb5a..7b46581 100644
+--- a/app_pojavlauncher/src/main/AndroidManifest.xml
++++ b/app_pojavlauncher/src/main/AndroidManifest.xml
+@@ -19,6 +19,15 @@
+         android:maxSdkVersion="28" />
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
++    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
++    <uses-permission
++        android:name="android.permission.ACCESS_FINE_LOCATION"
++        android:maxSdkVersion="32" />
++    <uses-permission
++        android:name="android.permission.NEARBY_WIFI_DEVICES"
++        android:usesPermissionFlags="neverForLocation"
++        tools:targetApi="33" />
+     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
