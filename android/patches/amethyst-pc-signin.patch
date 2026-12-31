@@ -53,7 +53,7 @@ new file mode 100644
 index 0000000..c50f8c0
 --- /dev/null
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/PcSignInFragment.java
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,92 @@
 +package net.kdt.pojavlaunch.fragments;
 +
 +import android.net.Uri;
@@ -96,8 +96,13 @@ index 0000000..c50f8c0
 +        LinearLayout layout = new LinearLayout(requireContext());
 +        layout.setOrientation(LinearLayout.VERTICAL);
 +        layout.setGravity(Gravity.CENTER);
++        layout.setBackgroundColor(0xFF1A1A1A);
++        layout.setClickable(true);
++        layout.setPadding(48, 48, 48, 48);
 +        TextView status = new TextView(requireContext());
 +        status.setGravity(Gravity.CENTER);
++        status.setTextColor(0xFFFFFFFF);
++        status.setPadding(0, 0, 0, 32);
 +        status.setText("Connect USB, run mobilegpu-viewer --login on the PC, then press Connect.");
 +        Button connect = new Button(requireContext());
 +        connect.setText("Connect to PC");
@@ -115,7 +120,17 @@ index 0000000..c50f8c0
 +        }));
 +        connect.setOnClickListener(v -> {
 +            try {
-+                status.setText(mAccessory.connect(requireActivity()));
++                String msg = mAccessory.connect(requireActivity());
++                status.setText(msg);
++                if ("Connected. Continue on the PC.".equals(msg)) {
++                    connect.setEnabled(false);
++                    connect.setText("Connected");
++                } else if ("Allow USB access, then press again".equals(msg)) {
++                    connect.setEnabled(false);
++                    connect.postDelayed(() -> {
++                        if (isAdded()) connect.setEnabled(true);
++                    }, 1200);
++                }
 +            } catch (RuntimeException e) {
 +                status.setText("Cannot open USB accessory");
 +            }
